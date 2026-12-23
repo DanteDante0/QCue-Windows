@@ -915,6 +915,7 @@ class ShowCueMainWindow(QMainWindow):
 
     _transcode_finished = Signal(bool, str, str, object)  # ok, out_path, msg, target_cue
     _visual_cue_triggered = Signal(str)  # cue_id (thread-safe stage window open)
+    _web_mapping_changed = Signal(str)  # reason: "test_pattern" | "point" | "reset"
 
     def __init__(
         self,
@@ -1276,7 +1277,12 @@ class ShowCueMainWindow(QMainWindow):
         self.preflight_status_btn.clicked.connect(self._open_preflight_dialog)
 
         default_port = int(getattr(self.engine.show.settings, "web_remote_port", 7777) or 7777)
-        self.web_remote = WebRemoteServer(self.engine, port=default_port)
+        self._web_mapping_changed.connect(self._on_web_mapping_changed)
+        self.web_remote = WebRemoteServer(
+            self.engine,
+            port=default_port,
+            on_mapping_changed=self._web_mapping_changed.emit,
+        )
         self.web_remote_url_label = QLabel()
         self.web_remote_url_label.setTextFormat(Qt.RichText)
         self.web_remote_url_label.setOpenExternalLinks(False)
@@ -3013,6 +3019,22 @@ class ShowCueMainWindow(QMainWindow):
             self._toggle_stage_output(True)
         elif not self._display_blackout_active and not self.video.snapshot_layers(include_audition=True):
             self._toggle_stage_output(False)
+
+    def _on_web_mapping_changed(self, reason: str) -> None:
+        if reason == "test_pattern":
+            enabled = bool(self.video.test_pattern)
+            if self.surface_editor.test_grid_chk.isChecked() != enabled:
+                self.surface_editor.test_grid_chk.setChecked(enabled)
+            elif enabled:
+                self._toggle_stage_output(True)
+        if hasattr(self, "_mark_dirty"):
+            self._mark_dirty()
+        if hasattr(self.surface_editor, "mesh_canvas"):
+            self.surface_editor.mesh_canvas.update()
+        else:
+            self.surface_editor.update()
+        if self.stage_window is not None:
+            self.stage_window.update()
 
     def _on_visual_layers_idle(self) -> None:
         if self._display_blackout_active or self.video.test_pattern:

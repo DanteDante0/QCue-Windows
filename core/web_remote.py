@@ -6,11 +6,11 @@ import json
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 from core.engine import CueEngine
-from core.show_model import CueState, GroupCue, effective_cue_duration_ms
+from core.show_model import CueState, GroupCue, default_control_points, effective_cue_duration_ms
 
 
 def get_local_ip() -> str:
@@ -318,6 +318,84 @@ _INDEX_HTML = r"""<!DOCTYPE html>
   }
   .btn-reconnect:hover { background: #3b71d6; }
   .btn:disabled, .card-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .mapping-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 10px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mapping-select {
+    flex: 1 1 140px;
+    min-width: 120px;
+    background: #14171c;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  .btn-map {
+    background: #2b323d;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .btn-map.active {
+    background: var(--pause);
+    border-color: #f2cc60;
+    color: #fff;
+  }
+  .btn-map:disabled { opacity: 0.45; cursor: not-allowed; }
+  .mapping-zoom-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .btn-zoom {
+    background: #14171c;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 10px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 6px;
+    cursor: pointer;
+    min-width: 34px;
+  }
+  .btn-zoom:hover { background: #2b323d; }
+  .btn-zoom:disabled { opacity: 0.45; cursor: not-allowed; }
+  .mapping-stage-wrap {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .mapping-svg {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #0d1015;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    touch-action: none;
+    user-select: none;
+    display: block;
+  }
+  .mapping-readout {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
 </style>
 </head>
 <body>
@@ -365,6 +443,33 @@ _INDEX_HTML = r"""<!DOCTYPE html>
         <div id="cardsGrid" class="cards-grid"></div>
       </div>
     </section>
+
+    <!-- Mapping View (collapsible, starts collapsed) -->
+    <section class="section">
+      <div class="section-header collapsed" id="mappingToggle">
+        <span>Mapping</span>
+        <span id="mappingArrow">▸</span>
+      </div>
+      <div class="section-body hidden" id="mappingBody">
+        <div class="mapping-controls">
+          <select id="surfaceSelect" class="mapping-select" aria-label="Projection Surface"></select>
+          <button class="btn-map" id="testPatternBtn" type="button">Test Pattern: Off</button>
+          <button class="btn-map" id="resetMeshBtn" type="button">Reset</button>
+          <div class="mapping-zoom-bar" aria-label="Canvas Zoom">
+            <button class="btn-zoom" id="mapZoomOutBtn" type="button" title="Zoom out">−</button>
+            <button class="btn-zoom" id="mapZoomResetBtn" type="button" title="Reset zoom and pan">100%</button>
+            <button class="btn-zoom" id="mapZoomInBtn" type="button" title="Zoom in">+</button>
+          </div>
+        </div>
+        <div class="mapping-stage-wrap">
+          <svg id="mappingSvg" class="mapping-svg" viewBox="-20 -15 440 255" role="application" aria-label="Projection Mapping Grid"></svg>
+          <div class="mapping-readout">
+            <span id="mappingHint">Drag dots to warp • drag background to pan • pinch/wheel to zoom</span>
+            <span id="mappingCoords"></span>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
 <script>
@@ -395,6 +500,12 @@ function setConnected(connected, reason) {
   $('goBtn').disabled = !connected;
   $('pauseBtn').disabled = !connected;
   $('stopBtn').disabled = !connected;
+  const tpBtn = $('testPatternBtn');
+  const rsBtn = $('resetMeshBtn');
+  const surfSel = $('surfaceSelect');
+  if (tpBtn) tpBtn.disabled = !connected;
+  if (rsBtn) rsBtn.disabled = !connected;
+  if (surfSel) surfSel.disabled = !connected;
   if (!connected) {
     $('offlineMeta').textContent = `${location.host}${reason ? ' — ' + reason : ''}`;
   }
@@ -425,6 +536,9 @@ toggleSection('cardsToggle', 'cardsBody', 'cardsArrow', () => {
     const lbl = btn.querySelector('.card-label');
     if (lbl) fitCardText(btn, lbl);
   });
+});
+toggleSection('mappingToggle', 'mappingBody', 'mappingArrow', () => {
+  if (lastState && lastState.mapping) renderMapping(lastState.mapping);
 });
 
 async function fetchWithTimeout(url, options, timeoutMs = 2000) {
@@ -662,8 +776,319 @@ function render(state) {
       fitCardText(btn, lbl);
     }
   }
+  renderMapping(state.mapping || { test_pattern: false, surfaces: [] });
   if (mainEl) mainEl.scrollTop = savedScrollTop;
 }
+
+// --- Mapping panel state & interactive drag grid ---
+const MAP_W = 400;
+const MAP_H = 225;
+const BASE_VB_W = 440;
+const BASE_VB_H = 255;
+let mapZoom = 1.0; // 0.2 (wide out) .. 6.0 (fine in)
+let mapCenterX = MAP_W * 0.5;
+let mapCenterY = MAP_H * 0.5;
+let selectedSurfaceId = null;
+let mappingDrag = null; // { surfaceId, row, col, pointerId }
+let mappingPan = null; // { pointerId, startX, startY, startCX, startCY }
+const activePointers = new Map(); // pointerId -> { clientX, clientY }
+let pinchStart = null; // { dist, zoom }
+let lastPointSendAt = 0;
+
+function applyMappingViewBox() {
+  const svg = $('mappingSvg');
+  if (!svg) return;
+  const vbW = BASE_VB_W / mapZoom;
+  const vbH = BASE_VB_H / mapZoom;
+  const vbX = mapCenterX - vbW * 0.5;
+  const vbY = mapCenterY - vbH * 0.5;
+  svg.setAttribute('viewBox', `${vbX.toFixed(2)} ${vbY.toFixed(2)} ${vbW.toFixed(2)} ${vbH.toFixed(2)}`);
+  const zBtn = $('mapZoomResetBtn');
+  if (zBtn) zBtn.textContent = `${Math.round(mapZoom * 100)}%`;
+}
+
+function setMapZoom(nextZoom, focusNormX = null, focusNormY = null) {
+  const clamped = Math.max(0.12, Math.min(8.0, nextZoom));
+  if (focusNormX !== null && focusNormY !== null) {
+    const fx = focusNormX * MAP_W;
+    const fy = focusNormY * MAP_H;
+    const scale = mapZoom / clamped;
+    mapCenterX = fx + (mapCenterX - fx) * scale;
+    mapCenterY = fy + (mapCenterY - fy) * scale;
+  }
+  mapZoom = clamped;
+  applyMappingViewBox();
+  const surface = getSelectedSurface(lastState && lastState.mapping);
+  if (surface) drawMappingSvg(surface);
+}
+
+function resetMapView() {
+  mapZoom = 1.0;
+  mapCenterX = MAP_W * 0.5;
+  mapCenterY = MAP_H * 0.5;
+  applyMappingViewBox();
+  const surface = getSelectedSurface(lastState && lastState.mapping);
+  if (surface) drawMappingSvg(surface);
+}
+
+function getSelectedSurface(mapping) {
+  const list = (mapping && mapping.surfaces) || [];
+  if (!list.length) return null;
+  let found = list.find(s => s.id === selectedSurfaceId);
+  if (!found) {
+    found = list[0];
+    selectedSurfaceId = found.id;
+  }
+  return found;
+}
+
+function sendMappingPoint(surfaceId, row, col, x, y, force = false) {
+  if (!isConnected) return;
+  const now = performance.now();
+  if (!force && now - lastPointSendAt < 33) return;
+  lastPointSendAt = now;
+  fetchWithTimeout('/api/mapping/point', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ surface_id: surfaceId, row, col, x, y }),
+  }, 1500).catch(() => {});
+}
+
+function drawMappingSvg(surface) {
+  const svg = $('mappingSvg');
+  if (!svg) return;
+  applyMappingViewBox();
+  const NS = 'http://www.w3.org/2000/svg';
+  svg.innerHTML = '';
+  const inv = 1 / Math.max(0.12, mapZoom);
+
+  const guide = document.createElementNS(NS, 'rect');
+  guide.setAttribute('x', '0');
+  guide.setAttribute('y', '0');
+  guide.setAttribute('width', String(MAP_W));
+  guide.setAttribute('height', String(MAP_H));
+  guide.setAttribute('fill', '#141922');
+  guide.setAttribute('stroke', '#334054');
+  guide.setAttribute('stroke-dasharray', `${(4 * inv).toFixed(2)} ${(4 * inv).toFixed(2)}`);
+  guide.setAttribute('stroke-width', (1.2 * inv).toFixed(2));
+  svg.appendChild(guide);
+
+  if (!surface || !surface.control_points || !surface.control_points.length) return;
+  const pts = surface.control_points;
+  const rows = pts.length;
+  const cols = pts[0].length;
+
+  // Mesh wireframe lines (constant visual thickness at any zoom)
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = pts[r][c];
+      const x1 = p.x * MAP_W, y1 = p.y * MAP_H;
+      if (c + 1 < cols) {
+        const pr = pts[r][c + 1];
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', x1.toFixed(1));
+        line.setAttribute('y1', y1.toFixed(1));
+        line.setAttribute('x2', (pr.x * MAP_W).toFixed(1));
+        line.setAttribute('y2', (pr.y * MAP_H).toFixed(1));
+        line.setAttribute('stroke', '#5b8cff');
+        line.setAttribute('stroke-width', (1.8 * inv).toFixed(2));
+        svg.appendChild(line);
+      }
+      if (r + 1 < rows) {
+        const pd = pts[r + 1][c];
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', x1.toFixed(1));
+        line.setAttribute('y1', y1.toFixed(1));
+        line.setAttribute('x2', (pd.x * MAP_W).toFixed(1));
+        line.setAttribute('y2', (pd.y * MAP_H).toFixed(1));
+        line.setAttribute('stroke', '#5b8cff');
+        line.setAttribute('stroke-width', (1.8 * inv).toFixed(2));
+        svg.appendChild(line);
+      }
+    }
+  }
+
+  // Vertex handles (constant touch-friendly visual size at any zoom)
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const p = pts[r][c];
+      const cx = p.x * MAP_W, cy = p.y * MAP_H;
+      const active = mappingDrag && mappingDrag.surfaceId === surface.id && mappingDrag.row === r && mappingDrag.col === c;
+      const hit = document.createElementNS(NS, 'circle');
+      hit.setAttribute('cx', cx.toFixed(1));
+      hit.setAttribute('cy', cy.toFixed(1));
+      hit.setAttribute('r', (18 * inv).toFixed(2));
+      hit.setAttribute('fill', 'transparent');
+      hit.style.cursor = 'grab';
+      hit.dataset.row = String(r);
+      hit.dataset.col = String(c);
+
+      const dot = document.createElementNS(NS, 'circle');
+      dot.setAttribute('cx', cx.toFixed(1));
+      dot.setAttribute('cy', cy.toFixed(1));
+      dot.setAttribute('r', ((active ? 9 : 7) * inv).toFixed(2));
+      dot.setAttribute('fill', active ? '#f2cc60' : '#5b8cff');
+      dot.setAttribute('stroke', '#0d1015');
+      dot.setAttribute('stroke-width', (2 * inv).toFixed(2));
+      dot.style.pointerEvents = 'none';
+
+      svg.appendChild(dot);
+      svg.appendChild(hit);
+    }
+  }
+}
+
+function renderMapping(mapping) {
+  const tpBtn = $('testPatternBtn');
+  if (tpBtn) {
+    const on = !!(mapping && mapping.test_pattern);
+    tpBtn.classList.toggle('active', on);
+    tpBtn.textContent = on ? 'Test Pattern: ON' : 'Test Pattern: Off';
+  }
+  const sel = $('surfaceSelect');
+  const list = (mapping && mapping.surfaces) || [];
+  if (sel) {
+    const sig = list.map(s => `${s.id}:${s.name}`).join('|');
+    if (sel.dataset.sig !== sig) {
+      sel.innerHTML = '';
+      for (const s of list) {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = s.name || s.id;
+        sel.appendChild(opt);
+      }
+      sel.dataset.sig = sig;
+    }
+    const cur = getSelectedSurface(mapping);
+    if (cur) sel.value = cur.id;
+  }
+  if (mappingDrag || mappingPan || pinchStart) return; // Don't snap handles while user drags/pans/pinches
+  const surface = getSelectedSurface(mapping);
+  drawMappingSvg(surface);
+}
+
+function svgEventToNorm(ev) {
+  const svg = $('mappingSvg');
+  const rect = svg.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;
+  const px = vb.x + ((ev.clientX - rect.left) / Math.max(1, rect.width)) * vb.width;
+  const py = vb.y + ((ev.clientY - rect.top) / Math.max(1, rect.height)) * vb.height;
+  return {
+    x: Math.max(-3.0, Math.min(4.0, px / MAP_W)),
+    y: Math.max(-3.0, Math.min(4.0, py / MAP_H)),
+  };
+}
+
+$('surfaceSelect').addEventListener('change', (e) => {
+  selectedSurfaceId = e.target.value;
+  if (lastState && lastState.mapping) renderMapping(lastState.mapping);
+});
+$('testPatternBtn').addEventListener('click', () => {
+  const next = !(lastState && lastState.mapping && lastState.mapping.test_pattern);
+  post('/api/mapping/test_pattern', { enabled: next });
+});
+$('resetMeshBtn').addEventListener('click', () => {
+  const cur = getSelectedSurface(lastState && lastState.mapping);
+  if (!cur) return;
+  post('/api/mapping/reset', { surface_id: cur.id });
+});
+$('mapZoomOutBtn').addEventListener('click', () => setMapZoom(mapZoom / 1.35));
+$('mapZoomInBtn').addEventListener('click', () => setMapZoom(mapZoom * 1.35));
+$('mapZoomResetBtn').addEventListener('click', () => resetMapView());
+
+const _mapSvg = $('mappingSvg');
+_mapSvg.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  const focus = svgEventToNorm(ev);
+  const factor = ev.deltaY < 0 ? 1.18 : (1 / 1.18);
+  setMapZoom(mapZoom * factor, focus.x, focus.y);
+}, { passive: false });
+
+function pinchDistance() {
+  const pts = Array.from(activePointers.values());
+  if (pts.length < 2) return 0;
+  return Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY);
+}
+
+_mapSvg.addEventListener('pointerdown', (ev) => {
+  if (!isConnected || !lastState || !lastState.mapping) return;
+  activePointers.set(ev.pointerId, { clientX: ev.clientX, clientY: ev.clientY });
+  if (activePointers.size === 2) {
+    // Switch to two-finger pinch zoom
+    mappingDrag = null;
+    mappingPan = null;
+    pinchStart = { dist: Math.max(1, pinchDistance()), zoom: mapZoom };
+    ev.preventDefault();
+    return;
+  }
+  const rowAttr = ev.target && ev.target.dataset ? ev.target.dataset.row : undefined;
+  const colAttr = ev.target && ev.target.dataset ? ev.target.dataset.col : undefined;
+  const surface = getSelectedSurface(lastState.mapping);
+  if (!surface) return;
+  ev.preventDefault();
+  _mapSvg.setPointerCapture(ev.pointerId);
+  if (rowAttr !== undefined && colAttr !== undefined) {
+    mappingDrag = { surfaceId: surface.id, row: Number(rowAttr), col: Number(colAttr), pointerId: ev.pointerId };
+    drawMappingSvg(surface);
+  } else {
+    // Drag empty canvas background to pan
+    mappingPan = {
+      pointerId: ev.pointerId,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      startCX: mapCenterX,
+      startCY: mapCenterY,
+    };
+  }
+});
+_mapSvg.addEventListener('pointermove', (ev) => {
+  if (activePointers.has(ev.pointerId)) {
+    activePointers.set(ev.pointerId, { clientX: ev.clientX, clientY: ev.clientY });
+  }
+  if (pinchStart && activePointers.size >= 2) {
+    const d = pinchDistance();
+    if (d > 0) setMapZoom(pinchStart.zoom * (d / pinchStart.dist));
+    return;
+  }
+  if (mappingPan && ev.pointerId === mappingPan.pointerId) {
+    const rect = _mapSvg.getBoundingClientRect();
+    const vb = _mapSvg.viewBox.baseVal;
+    const dx = ((ev.clientX - mappingPan.startX) / Math.max(1, rect.width)) * vb.width;
+    const dy = ((ev.clientY - mappingPan.startY) / Math.max(1, rect.height)) * vb.height;
+    mapCenterX = mappingPan.startCX - dx;
+    mapCenterY = mappingPan.startCY - dy;
+    applyMappingViewBox();
+    return;
+  }
+  if (!mappingDrag || ev.pointerId !== mappingDrag.pointerId) return;
+  const surface = getSelectedSurface(lastState && lastState.mapping);
+  if (!surface || !surface.control_points[mappingDrag.row]) return;
+  const { x, y } = svgEventToNorm(ev);
+  const pt = surface.control_points[mappingDrag.row][mappingDrag.col];
+  pt.x = x;
+  pt.y = y;
+  $('mappingCoords').textContent = `R${mappingDrag.row + 1}C${mappingDrag.col + 1} (${x.toFixed(3)}, ${y.toFixed(3)})`;
+  drawMappingSvg(surface);
+  sendMappingPoint(surface.id, mappingDrag.row, mappingDrag.col, x, y, false);
+});
+function endMappingDrag(ev) {
+  if (ev) activePointers.delete(ev.pointerId);
+  if (activePointers.size < 2) pinchStart = null;
+  if (mappingPan && (!ev || ev.pointerId === mappingPan.pointerId)) {
+    mappingPan = null;
+  }
+  if (!mappingDrag || (ev && ev.pointerId !== mappingDrag.pointerId)) return;
+  const surface = getSelectedSurface(lastState && lastState.mapping);
+  if (surface && surface.control_points[mappingDrag.row]) {
+    const pt = surface.control_points[mappingDrag.row][mappingDrag.col];
+    sendMappingPoint(surface.id, mappingDrag.row, mappingDrag.col, pt.x, pt.y, true);
+  }
+  mappingDrag = null;
+  $('mappingCoords').textContent = '';
+  if (surface) drawMappingSvg(surface);
+}
+_mapSvg.addEventListener('pointerup', endMappingDrag);
+_mapSvg.addEventListener('pointercancel', endMappingDrag);
 
 async function refresh() {
   if (refreshInFlight) return;
@@ -704,10 +1129,17 @@ setInterval(() => {
 class WebRemoteServer:
     """Background HTTP server exposing QCue transport, cue list, and cards to the LAN."""
 
-    def __init__(self, engine: CueEngine, host: str = "0.0.0.0", port: int = 7777) -> None:
+    def __init__(
+        self,
+        engine: CueEngine,
+        host: str = "0.0.0.0",
+        port: int = 7777,
+        on_mapping_changed: Callable[[str], None] | None = None,
+    ) -> None:
         self._engine = engine
         self.host = host
         self.port = port
+        self._on_mapping_changed = on_mapping_changed
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
 
@@ -796,6 +1228,20 @@ class WebRemoteServer:
             except (KeyError, TypeError, ValueError):
                 continue
 
+        video = getattr(self._engine, "_video", None)
+        surfaces_out: list[dict[str, Any]] = []
+        for s in (getattr(show, "surfaces", None) or []):
+            pts = getattr(s, "control_points", None) or []
+            surfaces_out.append(
+                {
+                    "id": s.id,
+                    "name": s.name,
+                    "rows": len(pts),
+                    "cols": len(pts[0]) if pts else 0,
+                    "control_points": pts,
+                }
+            )
+
         return {
             "show_name": show.show_name,
             "standby_cue_id": standby_id,
@@ -805,6 +1251,10 @@ class WebRemoteServer:
                 "rows": max(1, min(8, int(cfg.get("rows", 3)))),
                 "cols": max(1, min(6, int(cfg.get("cols", 4)))),
                 "slots": slots_out,
+            },
+            "mapping": {
+                "test_pattern": bool(video.test_pattern) if video is not None else False,
+                "surfaces": surfaces_out,
             },
         }
 
@@ -892,6 +1342,51 @@ class WebRemoteServer:
                     cue_id = str(body.get("cue_id", "")).strip()
                     if cue_id:
                         server._engine.set_standby(cue_id)
+                    self._send_json({"ok": True})
+                elif path == "/api/mapping/test_pattern":
+                    enabled = bool(body.get("enabled", False))
+                    video = getattr(server._engine, "_video", None)
+                    if video is not None:
+                        video.set_test_pattern(enabled)
+                    if server._on_mapping_changed is not None:
+                        server._on_mapping_changed("test_pattern")
+                    self._send_json({"ok": True, "enabled": enabled})
+                elif path == "/api/mapping/point":
+                    surf_id = str(body.get("surface_id", "")).strip()
+                    try:
+                        r = int(body.get("row", -1))
+                        c = int(body.get("col", -1))
+                        x = max(-3.0, min(4.0, float(body.get("x", 0.0))))
+                        y = max(-3.0, min(4.0, float(body.get("y", 0.0))))
+                    except (TypeError, ValueError):
+                        self._send_json({"ok": False, "error": "invalid_params"}, 400)
+                        return
+                    surf = next(
+                        (s for s in (server._engine.show.surfaces or []) if s.id == surf_id),
+                        None,
+                    )
+                    if surf is None or not (0 <= r < len(surf.control_points)) or not (0 <= c < len(surf.control_points[r])):
+                        self._send_json({"ok": False, "error": "invalid_vertex"}, 404)
+                        return
+                    surf.control_points[r][c]["x"] = x
+                    surf.control_points[r][c]["y"] = y
+                    if server._on_mapping_changed is not None:
+                        server._on_mapping_changed("point")
+                    self._send_json({"ok": True})
+                elif path == "/api/mapping/reset":
+                    surf_id = str(body.get("surface_id", "")).strip()
+                    surf = next(
+                        (s for s in (server._engine.show.surfaces or []) if s.id == surf_id),
+                        None,
+                    )
+                    if surf is None:
+                        self._send_json({"ok": False, "error": "surface_not_found"}, 404)
+                        return
+                    rows = max(2, len(surf.control_points))
+                    cols = max(2, len(surf.control_points[0]) if surf.control_points else 2)
+                    surf.control_points = default_control_points(rows, cols)
+                    if server._on_mapping_changed is not None:
+                        server._on_mapping_changed("reset")
                     self._send_json({"ok": True})
                 else:
                     self._send_json({"error": "not_found"}, 404)
