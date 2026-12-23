@@ -1,9 +1,0 @@
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=Start ShowCue
-Comment=Launch ShowCue Control System
-Exec=/bin/bash -c 'cd "$(dirname "$0")" && ./start.sh' %k
-Icon=media-playback-start
-Terminal=true
-Categories=AudioVideo;Audio;Video;
