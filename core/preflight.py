@@ -7,6 +7,7 @@ import ipaddress
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from typing import Iterable
 
 from core.show_model import Show, resolve_media_path
@@ -102,11 +103,16 @@ def run_preflight(
 
             if cue.type == "video":
                 if resolved.suffix.lower() in UNSUPPORTED_VIDEO_EXTS:
+                    msg = (
+                        "Raw .hevc/.h265 elementary stream has no container index; wrap or re-encode to MP4."
+                        if sys.platform == "win32"
+                        else "H.265/HEVC is unsupported on Ivy Bridge HD 4000; transcode to H.264."
+                    )
                     issues.append(
                         PreflightIssue(
                             severity="error",
                             cue_number=cue.number or cue.name,
-                            message="H.265/HEVC is unsupported on Ivy Bridge HD 4000; transcode to H.264.",
+                            message=msg,
                         )
                     )
                 elif probe_codecs:

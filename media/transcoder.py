@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import threading
 from typing import Callable
 
@@ -46,10 +47,19 @@ def classify_media_extension(path: str | Path) -> str | None:
 
 
 def evaluate_video_compatibility(codec: str, pix_fmt: str = "", ext: str = "") -> tuple[bool, str]:
-    """Check whether a video stream is compatible with 2012 Ivy Bridge Intel HD 4000."""
+    """Check video codec compatibility for the current platform."""
     c = (codec or "").strip().lower()
     pf = (pix_fmt or "").strip().lower()
     ext_l = (ext or "").strip().lower()
+
+    # On Windows, modern GPUs / QtMultimedia (Media Foundation / FFmpeg) decode H.265, VP9, and AV1 natively.
+    if sys.platform == "win32":
+        if ext_l in UNSUPPORTED_VIDEO_EXTS:
+            return (
+                False,
+                "Raw .hevc/.h265 elementary stream has no container index; wrap or re-encode to MP4.",
+            )
+        return True, f"Compatible on Windows ({c.upper() if c else 'video'})."
 
     if ext_l in UNSUPPORTED_VIDEO_EXTS or c in ("hevc", "h265"):
         return (
@@ -176,6 +186,53 @@ RESOLUTION_PRESETS: dict[str, tuple[int, int] | None] = {
 }
 
 
+_HW_ENCODER_CACHE: str | None = None
+_HW_ENCODER_PROBED = False
+
+
+def detect_preferred_h264_encoder() -> str:
+    """Return the fastest working H.264 FFmpeg encoder on this machine (NVENC/QSV/AMF on Windows, else libx264)."""
+    global _HW_ENCODER_CACHE, _HW_ENCODER_PROBED
+    if _HW_ENCODER_PROBED:
+        return _HW_ENCODER_CACHE or "libx264"
+    _HW_ENCODER_PROBED = True
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin or sys.platform != "win32":
+        _HW_ENCODER_CACHE = "libx264"
+        return "libx264"
+    for cand in ("h264_nvenc", "h264_qsv", "h264_amf"):
+        try:
+            proc = subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-hide_banner",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=black:s=256x256:d=0.05",
+                    "-frames:v",
+                    "1",
+                    "-c:v",
+                    cand,
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                capture_output=True,
+                timeout=4.0,
+                check=False,
+            )
+            if proc.returncode == 0:
+                _HW_ENCODER_CACHE = cand
+                return cand
+        except (subprocess.SubprocessError, OSError):
+            pass
+    _HW_ENCODER_CACHE = "libx264"
+    return "libx264"
+
+
 def build_h264_transcode_command(
     src_path: str | Path,
     dst_path: str | Path,
@@ -183,7 +240,7 @@ def build_h264_transcode_command(
     crf: int = 18,
     deinterlace: bool = False,
 ) -> list[str]:
-    """Return an FFmpeg command targeting 8-bit High@L4.1 H.264 MP4 with optional scaling."""
+    """Return an FFmpeg command targeting 8-bit H.264 MP4 (using Windows GPU encoder when available)."""
     ffmpeg_bin = shutil.which("ffmpeg") or "ffmpeg"
     vf_filters: list[str] = []
     if deinterlace:
@@ -194,8 +251,32 @@ def build_h264_transcode_command(
             f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2"
         )
     else:
-        # Ensure even dimensions required by yuv420p libx264
+        # Ensure even dimensions required by yuv420p H.264 encoders
         vf_filters.append("pad=ceil(iw/2)*2:ceil(ih/2)*2")
+
+    enc = detect_preferred_h264_encoder()
+    q_val = str(max(10, min(32, int(crf))))
+    if enc == "h264_nvenc":
+        video_args = ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", q_val, "-pix_fmt", "yuv420p"]
+    elif enc == "h264_qsv":
+        video_args = ["-c:v", "h264_qsv", "-global_quality", q_val, "-pix_fmt", "nv12"]
+    elif enc == "h264_amf":
+        video_args = ["-c:v", "h264_amf", "-rc", "cqp", "-qp_i", q_val, "-qp_p", q_val, "-pix_fmt", "yuv420p"]
+    else:
+        video_args = [
+            "-c:v",
+            "libx264",
+            "-profile:v",
+            "high",
+            "-level:v",
+            "4.1",
+            "-pix_fmt",
+            "yuv420p",
+            "-preset",
+            "fast",
+            "-crf",
+            q_val,
+        ]
 
     cmd = [
         ffmpeg_bin,
@@ -204,18 +285,7 @@ def build_h264_transcode_command(
         str(src_path),
         "-vf",
         ",".join(vf_filters),
-        "-c:v",
-        "libx264",
-        "-profile:v",
-        "high",
-        "-level:v",
-        "4.1",
-        "-pix_fmt",
-        "yuv420p",
-        "-preset",
-        "fast",
-        "-crf",
-        str(max(10, min(32, int(crf)))),
+        *video_args,
         "-movflags",
         "+faststart",
         "-c:a",

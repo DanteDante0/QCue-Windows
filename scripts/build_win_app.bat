@@ -30,15 +30,15 @@ pyinstaller ^
     --name "QCue" ^
     %ICON_ARG% ^
     --add-data "fixtures;fixtures" ^
+    --add-data "core/osc_profiles.json;core" ^
     --hidden-import ui.main_window ^
     --hidden-import ui.theme ^
-    --hidden-import gi ^
-    --hidden-import gi.repository.Gst ^
-    --hidden-import gi.repository.GLib ^
-    --hidden-import gi.repository.GObject ^
+    --hidden-import media.win_audio_backend ^
+    --hidden-import PySide6.QtMultimedia ^
+    --hidden-import PySide6.QtOpenGLWidgets ^
+    --hidden-import sounddevice ^
     --hidden-import pythonosc ^
     --hidden-import mido ^
-    --hidden-import rtmidi ^
     --hidden-import OpenGL ^
     --exclude-module PySide6.QtWebEngineCore ^
     --exclude-module PySide6.QtWebEngineWidgets ^
@@ -48,6 +48,7 @@ pyinstaller ^
 
 if errorlevel 1 (
     echo Build failed.
+    pause
     exit /b 1
 )
 

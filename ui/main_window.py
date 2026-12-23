@@ -3563,7 +3563,7 @@ class ShowCueMainWindow(QMainWindow):
             project_root=project_root,
             resolution=resolution,
             crf=crf,
-            deinterlace=deint,
+            deinterlace=deinterlace,
         )
 
     def _on_transcode_finished(self, ok: bool, out_path_str: str, msg: str, cue: VideoCue) -> None:

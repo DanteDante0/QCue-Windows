@@ -30,6 +30,113 @@ except (ImportError, ValueError):
     Gst = None  # type: ignore
     GST_AVAILABLE = False
 
+SD_AUDIO_AVAILABLE = False
+SoundDeviceCuePlayer = None  # type: ignore
+discover_wasapi_devices = None  # type: ignore
+if not GST_AVAILABLE:
+    try:
+        from media.win_audio_backend import (
+            SD_AVAILABLE as _SD_OK,
+            SoundDeviceCuePlayer as _SDPlayer,
+            discover_wasapi_devices as _sd_discover,
+        )
+
+        if _SD_OK:
+            SD_AUDIO_AVAILABLE = True
+            SoundDeviceCuePlayer = _SDPlayer
+            discover_wasapi_devices = _sd_discover
+    except ImportError:
+        SD_AUDIO_AVAILABLE = False
+
+QT_AUDIO_AVAILABLE = False
+QMediaPlayer = None  # type: ignore
+QAudioOutput = None  # type: ignore
+QMediaDevices = None  # type: ignore
+QUrl = None  # type: ignore
+if not GST_AVAILABLE:
+    try:
+        from PySide6.QtCore import QUrl  # type: ignore
+        from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer  # type: ignore
+
+        QT_AUDIO_AVAILABLE = True
+    except ImportError:
+        QT_AUDIO_AVAILABLE = False
+
+
+class _QtAudioPlayerWrapper:
+    """Native Qt Multimedia (Windows Media Foundation / FFmpeg) audio fallback when GStreamer is unavailable."""
+
+    def __init__(self, resolved_path: Path, sink_device: str | None = None) -> None:
+        self._pending_seek_ms: int | None = None
+        self.output = QAudioOutput()
+        if sink_device and sink_device != "default":
+            for dev in QMediaDevices.audioOutputs():
+                dev_id = bytes(dev.id()).decode("utf-8", "ignore")
+                if dev_id == sink_device or dev.description() == sink_device:
+                    self.output.setDevice(dev)
+                    break
+        self.player = QMediaPlayer()
+        self.player.setAudioOutput(self.output)
+        self.player.mediaStatusChanged.connect(self._on_media_status_changed)
+        self.player.setSource(QUrl.fromLocalFile(str(resolved_path)))
+
+    def _is_ready(self) -> bool:
+        return self.player.mediaStatus() in (
+            QMediaPlayer.MediaStatus.LoadedMedia,
+            QMediaPlayer.MediaStatus.BufferedMedia,
+            QMediaPlayer.MediaStatus.EndOfMedia,
+        )
+
+    def _on_media_status_changed(self, status: Any) -> None:
+        if status in (
+            QMediaPlayer.MediaStatus.LoadedMedia,
+            QMediaPlayer.MediaStatus.BufferedMedia,
+        ) and self._pending_seek_ms is not None:
+            target = self._pending_seek_ms
+            self._pending_seek_ms = None
+            self.player.setPosition(target)
+
+    def set_volume(self, linear_gain: float) -> None:
+        # QAudioOutput uses linear 0.0..1.0 volume scale
+        self.output.setVolume(max(0.0, min(1.0, float(linear_gain))))
+
+    def set_rate(self, rate: float) -> None:
+        r = max(0.1, float(rate))
+        if abs(self.player.playbackRate() - r) > 1e-4:
+            self.player.setPlaybackRate(r)
+
+    def seek_ms(self, pos_ms: float) -> None:
+        target = max(0, int(round(pos_ms)))
+        if self._is_ready():
+            self._pending_seek_ms = None
+            self.player.setPosition(target)
+        else:
+            # Queue seek until QMediaPlayer finishes loading so it isn't silently dropped
+            self._pending_seek_ms = target
+
+    def play(self) -> None:
+        if self._pending_seek_ms is not None and self._is_ready():
+            target = self._pending_seek_ms
+            self._pending_seek_ms = None
+            self.player.setPosition(target)
+        self.player.play()
+
+    def pause(self) -> None:
+        self.player.pause()
+
+    def stop(self) -> None:
+        self.player.stop()
+
+    def dispose(self) -> None:
+        try:
+            self.player.stop()
+            self.player.setSource(QUrl())
+        except Exception:
+            pass
+
+    def is_end_of_media(self) -> bool:
+        return self.player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia
+
 
 def db_to_linear(db_value: float) -> float:
     """Convert decibels to linear GStreamer volume gain (<= -60 dB maps to silence)."""
@@ -174,6 +281,28 @@ def discover_audio_output_devices() -> list[tuple[str, str]]:
                         seen.add(node_id)
                         devices.append((node_id, dname))
                 mon.stop()
+        except Exception:
+            pass
+
+    if SD_AUDIO_AVAILABLE and discover_wasapi_devices is not None:
+        try:
+            for dev_id, desc in discover_wasapi_devices():
+                if dev_id and dev_id not in seen:
+                    seen.add(dev_id)
+                    devices.append((dev_id, desc))
+            if len(devices) > 1:
+                return devices
+        except Exception:
+            pass
+
+    if QT_AUDIO_AVAILABLE:
+        try:
+            for dev in QMediaDevices.audioOutputs():
+                dev_id = bytes(dev.id()).decode("utf-8", "ignore")
+                desc = dev.description() or dev_id
+                if dev_id and dev_id not in seen:
+                    seen.add(dev_id)
+                    devices.append((dev_id, desc))
         except Exception:
             pass
 
@@ -397,6 +526,7 @@ class _AudioPipelineHandle:
     vol_elem: Any = None
     vol2_elem: Any = None
     pan_elem: Any = None
+    qt_player: Any = None
     state: str = "LOADED"  # LOADED | PLAYING | PAUSED | STOPPED
     audition: bool = False
     started_ns: int = 0
@@ -496,15 +626,53 @@ class AudioEngine:
                 if self._on_error:
                     self._on_error(cue.id, str(exc))
                 return False
+        elif SD_AUDIO_AVAILABLE and SoundDeviceCuePlayer is not None and resolved.exists():
+            try:
+                handle.qt_player = SoundDeviceCuePlayer(
+                    resolved,
+                    sink_device=sink_dev,
+                    fx=getattr(cue, "fx", None),
+                )
+                start_ms = max(0.0, float(cue.start_time_ms or 0.0))
+                rate = max(0.1, float(cue.playback_rate or 1.0))
+                handle.qt_player.set_rate(rate)
+                if start_ms > 0:
+                    handle.qt_player.seek_ms(start_ms)
+                    handle.pre_seek_ms = start_ms
+                    handle.pre_seek_rate = rate
+            except Exception as exc:
+                if self._on_error:
+                    self._on_error(cue.id, str(exc))
+                return False
+        elif QT_AUDIO_AVAILABLE and resolved.exists():
+            try:
+                handle.qt_player = _QtAudioPlayerWrapper(resolved, sink_device=sink_dev)
+                start_ms = max(0.0, float(cue.start_time_ms or 0.0))
+                rate = max(0.1, float(cue.playback_rate or 1.0))
+                handle.qt_player.set_rate(rate)
+                if start_ms > 0:
+                    handle.qt_player.seek_ms(start_ms)
+                    handle.pre_seek_ms = start_ms
+                    handle.pre_seek_rate = rate
+            except Exception as exc:
+                if self._on_error:
+                    self._on_error(cue.id, str(exc))
+                return False
 
         prev_pipeline = None
+        prev_qt = None
         with self._lock:
             prev = self._handles.pop(cue.id, None)
-            if prev and prev.pipeline is not None:
-                prev_pipeline = prev.pipeline
+            if prev:
+                if prev.pipeline is not None:
+                    prev_pipeline = prev.pipeline
+                if prev.qt_player is not None:
+                    prev_qt = prev.qt_player
             self._handles[cue.id] = handle
         if prev_pipeline is not None and GST_AVAILABLE:
             prev_pipeline.set_state(Gst.State.NULL)
+        if prev_qt is not None:
+            prev_qt.dispose()
         return True
 
     def start_cue(
@@ -536,6 +704,7 @@ class AudioEngine:
                 handle is None
                 or handle.audition != audition
                 or (GST_AVAILABLE and handle.pipeline is None)
+                or (not GST_AVAILABLE and (SD_AUDIO_AVAILABLE or QT_AUDIO_AVAILABLE) and handle.qt_player is None)
                 or (expected_p_str is not None and handle.pipeline_str != expected_p_str)
             ):
                 if not self.load_cue(cue, audition=audition):
@@ -584,6 +753,15 @@ class AudioEngine:
                     if cur_st in (Gst.State.PLAYING, Gst.State.PAUSED) and ret != Gst.StateChangeReturn.FAILURE:
                         self._seek_pipeline(handle.pipeline, start_ms, handle.last_rate)
                 handle.pipeline.set_state(Gst.State.PLAYING)
+            elif handle.qt_player is not None and (SD_AUDIO_AVAILABLE or QT_AUDIO_AVAILABLE):
+                self._apply_handle_gain(handle)
+                self._apply_handle_pan(handle)
+                handle.qt_player.set_rate(handle.last_rate)
+                handle.pre_seek_ms = None
+                handle.pre_seek_rate = None
+                # Always apply start_ms (deferred automatically until LoadedMedia if still loading)
+                handle.qt_player.seek_ms(start_ms)
+                handle.qt_player.play()
         return True
 
     @staticmethod
@@ -616,6 +794,8 @@ class AudioEngine:
                 h.state = "PAUSED"
                 if h.pipeline is not None and GST_AVAILABLE:
                     h.pipeline.set_state(Gst.State.PAUSED)
+                elif h.qt_player is not None and (SD_AUDIO_AVAILABLE or QT_AUDIO_AVAILABLE):
+                    h.qt_player.pause()
 
     def seek_ms(self, cue_id: str, pos_ms: float) -> None:
         """Scrub / seek safely without crashing un-prerolled GStreamer pipelines."""
@@ -650,6 +830,8 @@ class AudioEngine:
                     self._seek_pipeline(h.pipeline, clamped, rate)
                 else:
                     h.pending_seek_ms = clamped
+            elif h.qt_player is not None and (SD_AUDIO_AVAILABLE or QT_AUDIO_AVAILABLE):
+                h.qt_player.seek_ms(clamped)
 
     def resume_cue(self, cue_id: str) -> None:
         with self._lock:
@@ -661,9 +843,12 @@ class AudioEngine:
                 h.state = "PLAYING"
                 if h.pipeline is not None and GST_AVAILABLE:
                     h.pipeline.set_state(Gst.State.PLAYING)
+                elif h.qt_player is not None and (SD_AUDIO_AVAILABLE or QT_AUDIO_AVAILABLE):
+                    h.qt_player.play()
 
     def stop_cue(self, cue_id: str) -> None:
         pipelines_to_stop: list[Any] = []
+        qt_to_stop: list[Any] = []
         with self._lock:
             h = self._handles.get(cue_id)
             if h:
@@ -673,6 +858,10 @@ class AudioEngine:
                     h.pipeline = None
                     h.vol_elem = None
                     h.pan_elem = None
+                if h.qt_player is not None:
+                    # Keep Qt player warm for low-latency repeat triggers / fast previews
+                    h.qt_player.pause()
+                    h.qt_player.seek_ms(max(0.0, float(h.cue.start_time_ms or 0.0)))
             kept: list[_AudioPipelineHandle] = []
             for th in self._xfade_tails:
                 if th.cue.id == cue_id:
@@ -680,6 +869,9 @@ class AudioEngine:
                     if th.pipeline is not None:
                         pipelines_to_stop.append(th.pipeline)
                         th.pipeline = None
+                    if th.qt_player is not None:
+                        qt_to_stop.append(th.qt_player)
+                        th.qt_player = None
                 else:
                     kept.append(th)
             self._xfade_tails = kept
@@ -689,18 +881,26 @@ class AudioEngine:
                     p.set_state(Gst.State.NULL)
                 except Exception:
                     pass
+        for qp in qt_to_stop:
+            qp.dispose()
 
     def unload_cue(self, cue_id: str) -> None:
         pipelines_to_stop: list[Any] = []
+        qt_to_stop: list[Any] = []
         with self._lock:
             h = self._handles.pop(cue_id, None)
-            if h and h.pipeline is not None:
-                pipelines_to_stop.append(h.pipeline)
+            if h:
+                if h.pipeline is not None:
+                    pipelines_to_stop.append(h.pipeline)
+                if h.qt_player is not None:
+                    qt_to_stop.append(h.qt_player)
             kept: list[_AudioPipelineHandle] = []
             for th in self._xfade_tails:
                 if th.cue.id == cue_id:
                     if th.pipeline is not None:
                         pipelines_to_stop.append(th.pipeline)
+                    if th.qt_player is not None:
+                        qt_to_stop.append(th.qt_player)
                 else:
                     kept.append(th)
             self._xfade_tails = kept
@@ -710,6 +910,8 @@ class AudioEngine:
                     p.set_state(Gst.State.NULL)
                 except Exception:
                     pass
+        for qp in qt_to_stop:
+            qp.dispose()
 
     def start_fade(
         self,
@@ -879,11 +1081,17 @@ class AudioEngine:
                 th.state = "STOPPED"
                 if th.pipeline is not None and GST_AVAILABLE:
                     th.pipeline.set_state(Gst.State.NULL)
+                if th.qt_player is not None:
+                    th.qt_player.dispose()
+                    th.qt_player = None
             self._xfade_tails.clear()
             for ph in self._panic_tails:
                 ph.state = "STOPPED"
                 if ph.pipeline is not None and GST_AVAILABLE:
                     ph.pipeline.set_state(Gst.State.NULL)
+                if ph.qt_player is not None:
+                    ph.qt_player.dispose()
+                    ph.qt_player = None
             self._panic_tails.clear()
 
     def _handle_pos_ms(self, h: _AudioPipelineHandle, now_ns: int | None = None) -> float:
@@ -1006,6 +1214,12 @@ class AudioEngine:
             else:
                 h.last_rate = new_rate
 
+            if h.qt_player is not None:
+                if hasattr(h.qt_player, "update_fx"):
+                    h.qt_player.update_fx(cue.fx)
+                if rate_changed:
+                    h.qt_player.set_rate(new_rate)
+
             if h.pipeline is None or not GST_AVAILABLE:
                 return
             fx = cue.fx or {}
@@ -1084,6 +1298,9 @@ class AudioEngine:
                     th.state = "STOPPED"
                     if th.pipeline is not None and GST_AVAILABLE:
                         th.pipeline.set_state(Gst.State.NULL)
+                    if th.qt_player is not None:
+                        th.qt_player.dispose()
+                        th.qt_player = None
                 else:
                     th.xfade_gain = compute_loop_crossfade_gain(
                         t_pos,
@@ -1112,6 +1329,9 @@ class AudioEngine:
                     ph.state = "STOPPED"
                     if ph.pipeline is not None and GST_AVAILABLE:
                         ph.pipeline.set_state(Gst.State.NULL)
+                    if ph.qt_player is not None:
+                        ph.qt_player.dispose()
+                        ph.qt_player = None
                 else:
                     active_panic.append(ph)
             self._panic_tails = active_panic
@@ -1316,6 +1536,17 @@ class AudioEngine:
                 for cid, h in self._handles.items()
                 if h.state == "PLAYING" and h.pipeline is not None
             ] if GST_AVAILABLE else []
+            qt_eos_targets: list[tuple[str, Any]] = [
+                (cid, h.qt_player)
+                for cid, h in self._handles.items()
+                if h.state == "PLAYING" and h.qt_player is not None
+            ] if (not GST_AVAILABLE and (SD_AUDIO_AVAILABLE or QT_AUDIO_AVAILABLE)) else []
+
+        # Poll Qt Multimedia natural end-of-media outside self._lock
+        for cid, qp in qt_eos_targets:
+            if qp.is_end_of_media():
+                if self._on_eos:
+                    self._on_eos(cid)
 
         # Poll GStreamer bus EOS/ERROR outside self._lock (safe on main thread, never streaming thread)
         for cid, pipeline in bus_targets:
@@ -1346,7 +1577,7 @@ class AudioEngine:
             self._apply_handle_gain(h)
 
     def _apply_handle_gain(self, h: _AudioPipelineHandle) -> None:
-        if h.vol_elem is None:
+        if h.vol_elem is None and h.qt_player is None:
             return
         mute_scale = 0.0 if (self._stage_muted and not h.audition) else 1.0
         gain = (
@@ -1356,16 +1587,20 @@ class AudioEngine:
             * max(0.0, h.xfade_gain)
             * max(0.0, h.fade_env)
         )
-        v1 = max(0.0, min(10.0, gain))
-        v2 = max(0.0, min(4.0, gain / 10.0)) if gain > 10.0 else 1.0
-        h.vol_elem.set_property("volume", v1)
-        if h.vol2_elem is not None:
-            h.vol2_elem.set_property("volume", v2)
+        if h.vol_elem is not None:
+            v1 = max(0.0, min(10.0, gain))
+            v2 = max(0.0, min(4.0, gain / 10.0)) if gain > 10.0 else 1.0
+            h.vol_elem.set_property("volume", v1)
+            if h.vol2_elem is not None:
+                h.vol2_elem.set_property("volume", v2)
+        if h.qt_player is not None:
+            h.qt_player.set_volume(gain)
 
     def _apply_handle_pan(self, h: _AudioPipelineHandle) -> None:
-        if h.pan_elem is None:
-            return
-        h.pan_elem.set_property("panorama", max(-1.0, min(1.0, float(h.current_pan))))
+        if h.pan_elem is not None:
+            h.pan_elem.set_property("panorama", max(-1.0, min(1.0, float(h.current_pan))))
+        if h.qt_player is not None and hasattr(h.qt_player, "set_pan"):
+            h.qt_player.set_pan(float(h.current_pan))
 
     def _apply_eq_bands(self, pipeline: Any, cue: AudioCue) -> None:
         eq = pipeline.get_by_name("cue_eq")

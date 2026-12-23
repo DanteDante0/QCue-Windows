@@ -57,6 +57,142 @@ except (ImportError, ValueError):
     Gst = None  # type: ignore
     GST_AVAILABLE = False
 
+QT_VIDEO_AVAILABLE = False
+QMediaPlayer = None  # type: ignore
+QVideoSink = None  # type: ignore
+QUrl = None  # type: ignore
+QObject = object  # type: ignore
+if not GST_AVAILABLE:
+    try:
+        from PySide6.QtCore import QObject, QUrl  # type: ignore
+        from PySide6.QtMultimedia import QMediaPlayer, QVideoSink  # type: ignore
+
+        QT_VIDEO_AVAILABLE = True
+    except ImportError:
+        QT_VIDEO_AVAILABLE = False
+
+_LIVE_QT_VIDEOS: set[Any] = set()
+
+
+class _QtVideoDecoderWrapper(QObject):
+    """Native Qt Multimedia (QMediaPlayer + QVideoSink) frame decoder fallback when GStreamer is unavailable."""
+
+    def __init__(self, resolved_path: Path, start_ms: float = 0.0, rate: float = 1.0) -> None:
+        super().__init__()
+        self._disposed = False
+        self._pending_seek_ms: int | None = int(round(start_ms)) if start_ms > 0 else None
+        self._latest_image: QImage | None = None
+        self.sink = QVideoSink(self)
+        self.player = QMediaPlayer(self)
+        self.player.setVideoSink(self.sink)
+        self.sink.videoFrameChanged.connect(self._on_frame)
+        self.player.mediaStatusChanged.connect(self._on_media_status_changed)
+        self.player.setSource(QUrl.fromLocalFile(str(resolved_path)))
+        r = max(0.1, min(4.0, float(rate or 1.0)))
+        if abs(r - 1.0) > 1e-3:
+            self.player.setPlaybackRate(r)
+        _LIVE_QT_VIDEOS.add(self)
+
+    def _is_ready(self) -> bool:
+        return self.player.mediaStatus() in (
+            QMediaPlayer.MediaStatus.LoadedMedia,
+            QMediaPlayer.MediaStatus.BufferedMedia,
+            QMediaPlayer.MediaStatus.EndOfMedia,
+        )
+
+    def _on_media_status_changed(self, status: Any) -> None:
+        if self._disposed:
+            return
+        if status in (
+            QMediaPlayer.MediaStatus.LoadedMedia,
+            QMediaPlayer.MediaStatus.BufferedMedia,
+        ) and self._pending_seek_ms is not None:
+            target = self._pending_seek_ms
+            self._pending_seek_ms = None
+            self.player.setPosition(target)
+
+    def _on_frame(self, frame: Any) -> None:
+        if self._disposed or frame is None or not frame.isValid():
+            return
+        # Always convert inside the signal slot before Qt recycles the underlying QVideoFrame buffer.
+        img = frame.toImage()
+        if not img.isNull():
+            self._latest_image = img
+
+    def load_and_play(self, resolved_path: Path, start_ms: float = 0.0, rate: float = 1.0) -> None:
+        """Reuse this QMediaPlayer/QVideoSink for the same or new file to avoid Qt6 FFmpeg teardown crashes."""
+        self._disposed = False
+        self._latest_image = None
+        target_url = QUrl.fromLocalFile(str(resolved_path))
+        same_source = self.player.source() == target_url
+        r = max(0.1, min(4.0, float(rate or 1.0)))
+        if abs(self.player.playbackRate() - r) > 1e-3:
+            self.player.setPlaybackRate(r)
+        if not same_source:
+            self.player.stop()
+            self._pending_seek_ms = int(round(start_ms)) if start_ms > 0 else None
+            self.player.setSource(target_url)
+        else:
+            self.seek_ms(start_ms, rate=r)
+        self.player.play()
+
+    def take_latest_frame(self) -> QImage | None:
+        img = self._latest_image
+        self._latest_image = None
+        return img
+
+    def play(self) -> None:
+        if self._disposed:
+            return
+        if self._pending_seek_ms is not None and self._is_ready():
+            target = self._pending_seek_ms
+            self._pending_seek_ms = None
+            self.player.setPosition(target)
+        self.player.play()
+
+    def pause(self) -> None:
+        if not self._disposed:
+            self.player.pause()
+
+    def seek_ms(self, pos_ms: float, rate: float = 1.0) -> None:
+        if self._disposed:
+            return
+        r = max(0.1, min(4.0, float(rate or 1.0)))
+        if abs(self.player.playbackRate() - r) > 1e-3:
+            self.player.setPlaybackRate(r)
+        target = max(0, int(round(pos_ms)))
+        if self._is_ready():
+            self._pending_seek_ms = None
+            self.player.setPosition(target)
+        else:
+            self._pending_seek_ms = target
+
+    def is_end_of_media(self) -> bool:
+        if self._disposed:
+            return False
+        return self.player.mediaStatus() == QMediaPlayer.MediaStatus.EndOfMedia
+
+    def dispose(self) -> None:
+        if self._disposed:
+            return
+        self._disposed = True
+        try:
+            self.sink.videoFrameChanged.disconnect(self._on_frame)
+        except Exception:
+            pass
+        try:
+            self.player.mediaStatusChanged.disconnect(self._on_media_status_changed)
+        except Exception:
+            pass
+        try:
+            self.player.stop()
+        except Exception:
+            pass
+        def _cleanup() -> None:
+            _LIVE_QT_VIDEOS.discard(self)
+            self.deleteLater()
+        QTimer.singleShot(250, _cleanup)
+
 try:
     from OpenGL import GL  # type: ignore
 
@@ -672,6 +808,7 @@ class _ActiveVisualLayer:
     cue_ref: Any = None
     pipeline: Any = None
     vsink: Any = None
+    qt_video: Any = None
     active_fade: _VideoFade | None = None
     live_overrides: dict[str, Any] = field(default_factory=dict)
     opacity_locked: bool = False
@@ -839,10 +976,17 @@ class VideoStageManager:
             if (resolved and resolved.exists() and start_ms > 0)
             else (extract_video_thumbnail(resolved) if (resolved and resolved.exists()) else None)
         )
+        prev_qt_video = None
+        with self._lock:
+            old_layer = self._layers.get(cue.id)
+            if old_layer is not None and old_layer.qt_video is not None and not getattr(old_layer.qt_video, "_disposed", True):
+                prev_qt_video = old_layer.qt_video
+                old_layer.qt_video = None
         self.stop_cue(cue.id)
 
         pipeline = None
         vsink = None
+        qt_video = None
         if GST_AVAILABLE and resolved and resolved.exists():
             try:
                 pipeline, vsink = _create_video_gst_pipeline(resolved, deinterlace=cue.deinterlace)
@@ -862,6 +1006,17 @@ class VideoStageManager:
             except Exception:
                 pipeline = None
                 vsink = None
+        elif QT_VIDEO_AVAILABLE and resolved and resolved.exists():
+            try:
+                if prev_qt_video is not None:
+                    qt_video = prev_qt_video
+                    qt_video.load_and_play(resolved, start_ms=start_ms, rate=rate)
+                else:
+                    qt_video = _QtVideoDecoderWrapper(resolved, start_ms=start_ms, rate=rate)
+                    qt_video.play()
+            except Exception as exc:
+                print(f"[VideoStageManager] QtMultimedia video error on cue {cue.id}: {exc}")
+                qt_video = None
 
         now = time.monotonic_ns()
         with self._lock:
@@ -881,6 +1036,7 @@ class VideoStageManager:
                 cue_ref=cue,
                 pipeline=pipeline,
                 vsink=vsink,
+                qt_video=qt_video,
                 active_fade=fade_in,
                 z_order=int(getattr(cue, "z_order", 0)),
             )
@@ -906,25 +1062,33 @@ class VideoStageManager:
 
     def pause_cue(self, cue_id: str) -> None:
         pipeline = None
+        qt_video = None
         with self._lock:
             layer = self._layers.get(cue_id)
             if layer and not layer.paused:
                 layer.paused = True
                 layer.paused_elapsed_ns = max(0, time.monotonic_ns() - layer.started_ns)
                 pipeline = layer.pipeline
+                qt_video = layer.qt_video
         if pipeline is not None and GST_AVAILABLE:
             pipeline.set_state(Gst.State.PAUSED)
+        elif qt_video is not None:
+            qt_video.pause()
 
     def resume_cue(self, cue_id: str) -> None:
         pipeline = None
+        qt_video = None
         with self._lock:
             layer = self._layers.get(cue_id)
             if layer and layer.paused:
                 layer.started_ns = time.monotonic_ns() - layer.paused_elapsed_ns
                 layer.paused = False
                 pipeline = layer.pipeline
+                qt_video = layer.qt_video
         if pipeline is not None and GST_AVAILABLE:
             pipeline.set_state(Gst.State.PLAYING)
+        elif qt_video is not None:
+            qt_video.play()
 
     def stop_cue(self, cue_id: str) -> None:
         with self._lock:
@@ -935,12 +1099,15 @@ class VideoStageManager:
                 layer.pipeline.set_state(Gst.State.NULL)
             except Exception:
                 pass
+        if layer and layer.qt_video is not None:
+            layer.qt_video.dispose()
 
     def seek_ms(self, cue_id: str, pos_ms: float, rate: float = 1.0) -> None:
         """Seek an active video layer to pos_ms (keeping video picture synced with trimmed/scrubbed audio)."""
         with self._lock:
             layer = self._layers.get(cue_id)
             pipeline = layer.pipeline if layer is not None else None
+            qt_video = layer.qt_video if layer is not None else None
         if pipeline is not None and GST_AVAILABLE:
             try:
                 r = max(0.1, min(4.0, float(rate or 1.0)))
@@ -955,6 +1122,8 @@ class VideoStageManager:
                 )
             except Exception:
                 pass
+        elif qt_video is not None:
+            qt_video.seek_ms(pos_ms, rate=rate)
 
     def start_fade(
         self,
@@ -1063,6 +1232,7 @@ class VideoStageManager:
     def tick(self, now_ns: int | None = None) -> None:
         now = time.monotonic_ns() if now_ns is None else now_ns
         video_poll_targets: list[tuple[str, Any, Any]] = []
+        qt_video_targets: list[tuple[str, Any]] = []
         eos_cues: list[str] = []
 
         with self._lock:
@@ -1081,6 +1251,8 @@ class VideoStageManager:
                     continue
                 if layer.kind == "video" and layer.pipeline is not None and GST_AVAILABLE:
                     video_poll_targets.append((cid, layer.pipeline, layer.vsink))
+                elif layer.kind == "video" and layer.qt_video is not None and QT_VIDEO_AVAILABLE:
+                    qt_video_targets.append((cid, layer.qt_video))
 
                 pos_ms = (now - layer.started_ns) / 1_000_000.0
                 if layer.active_fade is not None:
@@ -1137,6 +1309,17 @@ class VideoStageManager:
                         err, dbg = msg.parse_error()
                         print(f"[VideoStageManager] GStreamer error on cue {cid}: {err} ({dbg})")
                         eos_cues.append(cid)
+
+        # Poll Qt Multimedia decoded frames and EOS outside self._lock
+        for cid, qv in qt_video_targets:
+            img = qv.take_latest_frame()
+            if img is not None:
+                with self._lock:
+                    layer = self._layers.get(cid)
+                    if layer is not None:
+                        layer.image = img
+            if qv.is_end_of_media():
+                eos_cues.append(cid)
 
         for cid in eos_cues:
             self.stop_cue(cid)
