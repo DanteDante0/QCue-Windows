@@ -12,6 +12,14 @@ import traceback
 # Suppress non-fatal GStreamer plugin-scan WARN spam (e.g. vaapiblend global alpha)
 os.environ.setdefault("GST_DEBUG", "1")
 
+# When running from a PyInstaller bundle, make bundled tools (ffmpeg/ffprobe) discoverable via PATH.
+if getattr(sys, "frozen", False):
+    _bundle_dirs = [str(Path(sys.executable).resolve().parent)]
+    _meipass = getattr(sys, "_MEIPASS", None)
+    if _meipass:
+        _bundle_dirs.append(str(Path(_meipass).resolve()))
+    os.environ["PATH"] = os.pathsep.join(_bundle_dirs) + os.pathsep + os.environ.get("PATH", "")
+
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 

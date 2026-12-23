@@ -22,6 +22,26 @@ if exist "QCue pixel tears icon.ico" (
     set ICON_ARG=--icon "QCue pixel tears icon.ico"
 )
 
+set "FFMPEG_ARGS="
+for /f "delims=" %%F in ('where ffmpeg 2^>nul') do (
+    if not defined FFMPEG_BIN set "FFMPEG_BIN=%%F"
+)
+for /f "delims=" %%F in ('where ffprobe 2^>nul') do (
+    if not defined FFPROBE_BIN set "FFPROBE_BIN=%%F"
+)
+if defined FFMPEG_BIN (
+    echo Bundling ffmpeg: "%FFMPEG_BIN%"
+    set FFMPEG_ARGS=%FFMPEG_ARGS% --add-binary "%FFMPEG_BIN%;."
+) else (
+    echo Warning: ffmpeg.exe not found on PATH; target PCs will need FFmpeg installed.
+)
+if defined FFPROBE_BIN (
+    echo Bundling ffprobe: "%FFPROBE_BIN%"
+    set FFMPEG_ARGS=%FFMPEG_ARGS% --add-binary "%FFPROBE_BIN%;."
+) else (
+    echo Warning: ffprobe.exe not found on PATH; target PCs will need FFprobe installed.
+)
+
 echo === Building standalone QCue.exe for Windows ===
 pyinstaller ^
     --noconfirm ^
@@ -29,6 +49,7 @@ pyinstaller ^
     --windowed ^
     --name "QCue" ^
     %ICON_ARG% ^
+    %FFMPEG_ARGS% ^
     --add-data "fixtures;fixtures" ^
     --add-data "core/osc_profiles.json;core" ^
     --hidden-import ui.main_window ^
