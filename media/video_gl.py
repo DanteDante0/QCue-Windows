@@ -80,6 +80,7 @@ class _QtVideoDecoderWrapper(QObject):
     def __init__(self, resolved_path: Path, start_ms: float = 0.0, rate: float = 1.0) -> None:
         super().__init__()
         self._disposed = False
+        self._warmup_frames = 0
         self._pending_seek_ms: int | None = int(round(start_ms)) if start_ms > 0 else None
         self._latest_image: QImage | None = None
         self.sink = QVideoSink(self)
@@ -114,14 +115,20 @@ class _QtVideoDecoderWrapper(QObject):
     def _on_frame(self, frame: Any) -> None:
         if self._disposed or frame is None or not frame.isValid():
             return
-        # Always convert inside the signal slot before Qt recycles the underlying QVideoFrame buffer.
+        # Skip the first 1-2 decoder warmup frames which can appear green before YUV chroma planes initialize.
+        if self._warmup_frames < 2:
+            self._warmup_frames += 1
+            return
         img = frame.toImage()
         if not img.isNull():
+            if img.format() not in (QImage.Format.Format_ARGB32, QImage.Format.Format_RGB32, QImage.Format.Format_RGBA8888):
+                img = img.convertToFormat(QImage.Format.Format_ARGB32)
             self._latest_image = img
 
     def load_and_play(self, resolved_path: Path, start_ms: float = 0.0, rate: float = 1.0) -> None:
         """Reuse this QMediaPlayer/QVideoSink for the same or new file to avoid Qt6 FFmpeg teardown crashes."""
         self._disposed = False
+        self._warmup_frames = 0
         self._latest_image = None
         target_url = QUrl.fromLocalFile(str(resolved_path))
         same_source = self.player.source() == target_url
@@ -707,6 +714,7 @@ def ensure_preview_proxy_async(
                 capture_output=True,
                 timeout=60.0,
                 check=False,
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             )
             if proc.returncode == 0 and tmp.exists():
                 tmp.replace(p_path)
@@ -750,6 +758,7 @@ def extract_video_thumbnail(media_path: Path, pos_sec: float = 0.2) -> QImage | 
             capture_output=True,
             timeout=3.0,
             check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
         )
         if proc.returncode == 0 and proc.stdout:
             img = QImage.fromData(proc.stdout, "PNG")

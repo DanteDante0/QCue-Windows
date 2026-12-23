@@ -126,6 +126,7 @@ def decode_audio_to_pcm(path: Path, sample_rate: int = SAMPLE_RATE) -> np.ndarra
         ],
         capture_output=True,
         check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if proc.returncode != 0 or not proc.stdout:
         err = (proc.stderr or b"No audio stream decoded").decode("utf-8", "ignore").strip()

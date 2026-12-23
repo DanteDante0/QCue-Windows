@@ -120,6 +120,7 @@ def probe_media(path: str | Path) -> MediaProbeResult:
                 text=True,
                 timeout=4.0,
                 check=False,
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 info = json.loads(proc.stdout)
@@ -223,6 +224,7 @@ def detect_preferred_h264_encoder() -> str:
                 capture_output=True,
                 timeout=4.0,
                 check=False,
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             )
             if proc.returncode == 0:
                 _HW_ENCODER_CACHE = cand
@@ -324,7 +326,14 @@ def transcode_to_h264(
 
     cmd = build_h264_transcode_command(src, tmp, resolution=resolution, crf=crf, deinterlace=deinterlace)
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=600,
+            check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        )
         if proc.returncode != 0 or not tmp.exists():
             if tmp.exists():
                 tmp.unlink()

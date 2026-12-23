@@ -146,6 +146,7 @@ def extract_peaks(
                 capture_output=True,
                 timeout=30,
                 check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if proc.returncode == 0 and proc.stdout:
                 samples = np.frombuffer(proc.stdout, dtype="<i2")

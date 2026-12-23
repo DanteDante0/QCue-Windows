@@ -183,6 +183,7 @@ def _probe_video_codec(ffprobe_bin: str, media_path: Path) -> str | None:
                 str(media_path),
             ],
             stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             timeout=2.0,
             text=True,
         )

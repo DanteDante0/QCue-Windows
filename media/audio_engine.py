@@ -245,6 +245,7 @@ def discover_audio_output_devices() -> list[tuple[str, str]]:
                 text=True,
                 timeout=2.0,
                 check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 for s in json.loads(proc.stdout):
