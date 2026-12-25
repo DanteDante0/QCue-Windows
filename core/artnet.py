@@ -188,6 +188,8 @@ class ArtNetEngine:
         self._ltp_order_counter = 0
         self._live_overrides: dict[str, dict[str, Any]] = {}
         self._locate_channels: set[int] = set()
+        self._home_pan_16bit: int | None = None
+        self._home_tilt_16bit: int | None = None
         self._grand_master: float = 1.0
         self._stage_blackout: bool = False
 
@@ -347,6 +349,72 @@ class ArtNetEngine:
         with self._lock:
             self._live_overrides.clear()
 
+    def _pan_tilt_channel_keys(self) -> set[tuple[int, int]]:
+        keys: set[tuple[int, int]] = set()
+        if self._show is None:
+            return keys
+        for fixture in self._show.patch:
+            profile = self._profiles.get(fixture.profile_id)
+            if not profile:
+                continue
+            base = max(0, int(fixture.dmx_address) - 1)
+            uni = max(0, int(fixture.universe))
+            for ch in profile.get("channels", []):
+                role = str(ch.get("role", "raw"))
+                if role in PAN_TILT_ROLES:
+                    idx = base + int(ch.get("offset", 0))
+                    if 0 <= idx < 512:
+                        keys.add((uni, idx))
+        return keys
+
+    def has_nonzero_channels(self, ignore_pan_tilt: bool = True) -> bool:
+        """Return True if any DMX output channel is currently non-zero."""
+        with self._lock:
+            skip = self._pan_tilt_channel_keys() if ignore_pan_tilt else set()
+            for uni, buf in self._universes.items():
+                for idx, val in enumerate(buf):
+                    if val != 0 and (uni, idx) not in skip:
+                        return True
+            return False
+
+    def zero_all_lights(self, ignore_pan_tilt: bool = True) -> int:
+        """Immediately zero all DMX channels (optionally preserving Pan/Tilt) and transmit."""
+        now = time.monotonic_ns()
+        sent_count = 0
+        with self._lock:
+            skip = self._pan_tilt_channel_keys() if ignore_pan_tilt else set()
+            self._active_cues.clear()
+            self._active_chases.clear()
+            self._live_overrides.clear()
+            self._locate_channels.clear()
+            for uni, buf in self._universes.items():
+                for idx in range(512):
+                    if (uni, idx) not in skip:
+                        buf[idx] = 0
+                payload = bytes(buf)
+                seq = (self._sequences.get(uni, 0) % 255) + 1
+                self._sequences[uni] = seq
+                packet = build_artdmx_packet(uni, seq, payload)
+                target_ip = self._targets.get(uni, self._targets.get(0, "192.168.0.123"))
+                if self._packet_sink is not None:
+                    self._packet_sink(uni, packet, target_ip)
+                elif self._sock is not None:
+                    try:
+                        self._sock.sendto(packet, (target_ip, ARTNET_PORT))
+                    except OSError:
+                        pass
+                self._last_sent_universes[uni] = payload
+                self._last_heartbeat_ns[uni] = now
+                self._packets_sent += 1
+                sent_count += 1
+        return sent_count
+
+    def set_home_pan_tilt(self, pan_16bit: int | None, tilt_16bit: int | None) -> None:
+        """Set default 16-bit Home Pan/Tilt used when no cue or override controls a mover."""
+        with self._lock:
+            self._home_pan_16bit = None if pan_16bit is None else max(0, min(65535, int(pan_16bit)))
+            self._home_tilt_16bit = None if tilt_16bit is None else max(0, min(65535, int(tilt_16bit)))
+
     def trigger_light_cue(
         self,
         cue_id: str,
@@ -362,6 +430,7 @@ class ArtNetEngine:
             self._panic_dimmer_scale = 1.0
             self._ltp_order_counter += 1
             snapshot = self._snapshot_current_channels()
+            self._live_overrides.clear()
             self._active_chases.clear()
             self._active_cues[cue_id] = _ActiveLightCue(
                 cue_id=cue_id,
@@ -414,6 +483,7 @@ class ArtNetEngine:
             self._panic_active = False
             self._panic_dimmer_scale = 1.0
             self._ltp_order_counter += 1
+            self._live_overrides.clear()
             self._active_chases.clear()
             self._active_chases[cue_id] = _ActiveChaseCue(
                 cue_id=cue_id,
@@ -657,6 +727,12 @@ class ArtNetEngine:
                         continue
                     role = str(ch_def.get("role", "raw"))
                     default_val = int(ch_def.get("default", 0))
+                    if role in ("pan_coarse", "pan_fine") and self._home_pan_16bit is not None:
+                        pc, pf = split_16bit(self._home_pan_16bit)
+                        default_val = pc if role == "pan_coarse" else pf
+                    elif role in ("tilt_coarse", "tilt_fine") and self._home_tilt_16bit is not None:
+                        tc, tf = split_16bit(self._home_tilt_16bit)
+                        default_val = tc if role == "tilt_coarse" else tf
 
                     if role in DIMMER_ROLES:
                         scaled = int(round(htp_dimmer * master_dimmer))

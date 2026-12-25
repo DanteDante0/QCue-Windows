@@ -1128,6 +1128,7 @@ class ShowCueMainWindow(QMainWindow):
         self.cue_table.ungroup_selected_requested.connect(self._ungroup_selected)
         self.cue_table.remove_from_group_requested.connect(self._remove_selected_from_group)
         self.cue_table.toggle_group_expanded_requested.connect(self._toggle_group_expanded)
+        self.cue_table.add_to_cards_requested.connect(self._add_selected_cues_to_cards)
         self.cue_table.retarget_cue_requested.connect(self._on_retarget_cue)
         self.cue_table.selectionModel().currentRowChanged.connect(self._on_table_row_changed)
         self.cue_table.clicked.connect(self._on_table_clicked)
@@ -3237,6 +3238,21 @@ class ShowCueMainWindow(QMainWindow):
         self.engine.show.settings.web_remote_port = int(port)
         self._restart_web_remote(int(port))
 
+    def _add_selected_cues_to_cards(self) -> None:
+        cues = self._selected_cues()
+        if not cues:
+            return
+        added, notes = self.cards_inspector.add_cues_to_cards(cues)
+        if added > 0:
+            for c in cues:
+                self.cue_model.refresh_cue(c.id)
+            msg = f"Added {added} cue(s) to Cards."
+            if notes:
+                msg += f" ({', '.join(notes)})"
+            self.statusBar().showMessage(msg, 4000)
+        elif notes:
+            self.statusBar().showMessage(f"Could not add to Cards: {', '.join(notes)}.", 5000)
+
     def _on_cards_modified(self) -> None:
         if self._restoring_undo:
             return
@@ -4324,28 +4340,71 @@ class ShowCueMainWindow(QMainWindow):
         return self._serialize_show_snapshot() != saved
 
     def closeEvent(self, event) -> None:
-        if self._has_unsaved_changes():
-            box = QMessageBox(self)
-            box.setWindowTitle("Unsaved Changes")
-            box.setIcon(QMessageBox.Warning)
-            box.setText("You have unsaved changes.")
-            box.setInformativeText("Would you like to save before exiting?")
-            save_btn = box.addButton("Save && Exit", QMessageBox.AcceptRole)
-            discard_btn = box.addButton("Exit Without Saving", QMessageBox.DestructiveRole)
-            cancel_btn = box.addButton("Cancel", QMessageBox.RejectRole)
-            box.setDefaultButton(save_btn)
-            box.exec()
-            clicked = box.clickedButton()
-            if clicked is cancel_btn or clicked is None:
+        has_unsaved = self._has_unsaved_changes()
+        has_lights = self.artnet.has_nonzero_channels(ignore_pan_tilt=True)
+
+        if has_unsaved or has_lights:
+            dlg = QDialog(self)
+            dlg.setWindowTitle("Exit QCue")
+            dlg.setMinimumWidth(360)
+            vlay = QVBoxLayout(dlg)
+
+            if has_unsaved:
+                lbl_unsaved = QLabel("<b>You have unsaved changes.</b>")
+                vlay.addWidget(lbl_unsaved)
+
+            zero_chk: QCheckBox | None = None
+            keep_pt_chk: QCheckBox | None = None
+            if has_lights:
+                if has_unsaved:
+                    vlay.addSpacing(8)
+                lbl_lights = QLabel("<b>One or more lighting channels are still active (non-zero).</b>")
+                vlay.addWidget(lbl_lights)
+                zero_chk = QCheckBox("Zero out all lights before exiting")
+                zero_chk.setChecked(True)
+                keep_pt_chk = QCheckBox("Keep Pan/Tilt positions (ignore Pan/Tilt channels)")
+                keep_pt_chk.setChecked(True)
+                zero_chk.toggled.connect(keep_pt_chk.setEnabled)
+                vlay.addWidget(zero_chk)
+                vlay.addWidget(keep_pt_chk)
+
+            vlay.addSpacing(10)
+            btn_row = QHBoxLayout()
+            btn_row.addStretch(1)
+            action = {"result": "cancel"}
+
+            cancel_btn = QPushButton("Cancel")
+            cancel_btn.clicked.connect(dlg.reject)
+            btn_row.addWidget(cancel_btn)
+
+            if has_unsaved:
+                discard_btn = QPushButton("Exit Without Saving")
+                discard_btn.clicked.connect(lambda: (action.__setitem__("result", "discard"), dlg.accept()))
+                save_btn = QPushButton("Save && Exit")
+                save_btn.setDefault(True)
+                save_btn.clicked.connect(lambda: (action.__setitem__("result", "save"), dlg.accept()))
+                btn_row.addWidget(discard_btn)
+                btn_row.addWidget(save_btn)
+            else:
+                exit_btn = QPushButton("Exit")
+                exit_btn.setDefault(True)
+                exit_btn.clicked.connect(lambda: (action.__setitem__("result", "exit"), dlg.accept()))
+                btn_row.addWidget(exit_btn)
+
+            vlay.addLayout(btn_row)
+            if dlg.exec() != QDialog.Accepted or action["result"] == "cancel":
                 event.ignore()
                 return
-            if clicked is save_btn:
+
+            if action["result"] == "save":
                 self.save_current_show()
                 if self._has_unsaved_changes():
                     event.ignore()
                     return
-            elif clicked is discard_btn:
-                pass
+
+            if zero_chk is not None and zero_chk.isChecked():
+                keep_pt = keep_pt_chk.isChecked() if keep_pt_chk is not None else True
+                self.artnet.zero_all_lights(ignore_pan_tilt=keep_pt)
 
         if hasattr(self, "web_remote") and self.web_remote is not None:
             self.web_remote.stop()

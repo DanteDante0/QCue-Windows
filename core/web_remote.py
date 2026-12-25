@@ -130,8 +130,8 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 12px;
-    font-size: 13px;
+    padding: 6px 14px;
+    font-size: 14px;
     font-weight: 600;
     color: var(--muted);
     text-transform: uppercase;
@@ -139,8 +139,16 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     cursor: pointer;
     user-select: none;
     border-bottom: 1px solid var(--border);
+    min-height: 36px;
   }
   .section-header.collapsed { border-bottom: none; }
+  .section-arrow {
+    font-size: 26px;
+    line-height: 1;
+    color: #c7d4ea;
+    padding: 0 4px;
+    flex-shrink: 0;
+  }
   .section-body.hidden { display: none; }
 
   .cards-grid {
@@ -195,7 +203,7 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     grid-template-columns: 56px 1fr auto auto 28px;
     align-items: center;
     gap: 8px;
-    padding: 11px 12px;
+    padding: 5px 12px;
     border-bottom: 1px solid #262c36;
     cursor: pointer;
   }
@@ -228,17 +236,18 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
-    margin-right: 4px;
+    width: 28px;
+    height: 28px;
+    margin-right: 6px;
     border: 1px solid #3c4656;
-    border-radius: 4px;
+    border-radius: 6px;
     background: #181c24;
     color: #c7d4ea;
-    font-size: 12px;
+    font-size: 16px;
     cursor: pointer;
     flex-shrink: 0;
     padding: 0;
+    touch-action: manipulation;
   }
   .group-toggle:hover { background: #2b3444; border-color: var(--accent); }
   .cue-name-wrap { display: flex; align-items: center; min-width: 0; }
@@ -396,6 +405,50 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     justify-content: space-between;
     gap: 8px;
   }
+  .map-dot-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 2px;
+    font-size: 12px;
+  }
+  .map-dot-lbl { color: #9be9a8; font-weight: 700; white-space: nowrap; }
+  .map-axis-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .map-step-btn {
+    width: 38px;
+    height: 36px;
+    border-radius: 6px;
+    border: 1px solid #3c4656;
+    background: #262c36;
+    color: var(--text);
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    touch-action: manipulation;
+  }
+  .map-step-btn:active { background: #3b4658; }
+  .map-dot-input {
+    width: 72px;
+    height: 36px;
+    background: #14171c;
+    color: var(--text);
+    border: 1px solid #3c4656;
+    border-radius: 6px;
+    padding: 4px 5px;
+    text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+  }
 </style>
 </head>
 <body>
@@ -424,7 +477,7 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     <section class="section">
       <div class="section-header" id="cueToggle">
         <span>Cue List</span>
-        <span id="cueArrow">▾</span>
+        <span class="section-arrow" id="cueArrow">▾</span>
       </div>
       <div class="section-body" id="cueBody">
         <div id="cueList" class="cue-list">
@@ -437,7 +490,7 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     <section class="section">
       <div class="section-header collapsed" id="cardsToggle">
         <span>Cards</span>
-        <span id="cardsArrow">▸</span>
+        <span class="section-arrow" id="cardsArrow">▸</span>
       </div>
       <div class="section-body hidden" id="cardsBody">
         <div id="cardsGrid" class="cards-grid"></div>
@@ -448,7 +501,7 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     <section class="section">
       <div class="section-header collapsed" id="mappingToggle">
         <span>Mapping</span>
-        <span id="mappingArrow">▸</span>
+        <span class="section-arrow" id="mappingArrow">▸</span>
       </div>
       <div class="section-body hidden" id="mappingBody">
         <div class="mapping-controls">
@@ -463,6 +516,20 @@ _INDEX_HTML = r"""<!DOCTYPE html>
         </div>
         <div class="mapping-stage-wrap">
           <svg id="mappingSvg" class="mapping-svg" viewBox="-20 -15 440 255" role="application" aria-label="Projection Mapping Grid"></svg>
+          <div class="map-dot-controls">
+            <span class="map-dot-lbl" id="mapDotLbl">Dot R1C1</span>
+            <span class="map-axis-group">
+              <button class="map-step-btn" id="mapXDec" type="button" title="Nudge X left">−</button>
+              <input class="map-dot-input" id="mapDotX" type="number" step="0.001" aria-label="Dot X">
+              <button class="map-step-btn" id="mapXInc" type="button" title="Nudge X right">+</button>
+            </span>
+            <span class="map-axis-group">
+              <button class="map-step-btn" id="mapYDec" type="button" title="Nudge Y up">−</button>
+              <input class="map-dot-input" id="mapDotY" type="number" step="0.001" aria-label="Dot Y">
+              <button class="map-step-btn" id="mapYInc" type="button" title="Nudge Y down">+</button>
+            </span>
+            <button class="btn-map" id="mapDotResetBtn" type="button">Reset Dot</button>
+          </div>
           <div class="mapping-readout">
             <span id="mappingHint">Drag dots to warp • drag background to pan • pinch/wheel to zoom</span>
             <span id="mappingCoords"></span>
@@ -789,6 +856,7 @@ let mapZoom = 1.0; // 0.2 (wide out) .. 6.0 (fine in)
 let mapCenterX = MAP_W * 0.5;
 let mapCenterY = MAP_H * 0.5;
 let selectedSurfaceId = null;
+let mapSelectedPt = { r: 0, c: 0 };
 let mappingDrag = null; // { surfaceId, row, col, pointerId }
 let mappingPan = null; // { pointerId, startX, startY, startCX, startCY }
 const activePointers = new Map(); // pointerId -> { clientX, clientY }
@@ -908,12 +976,22 @@ function drawMappingSvg(surface) {
     }
   }
 
-  // Vertex handles (constant touch-friendly visual size at any zoom)
+  // Vertex handles with glow halo on selected / dragged dot (constant touch-friendly visual size)
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const p = pts[r][c];
       const cx = p.x * MAP_W, cy = p.y * MAP_H;
-      const active = mappingDrag && mappingDrag.surfaceId === surface.id && mappingDrag.row === r && mappingDrag.col === c;
+      const dragged = mappingDrag && mappingDrag.surfaceId === surface.id && mappingDrag.row === r && mappingDrag.col === c;
+      const selected = mapSelectedPt && mapSelectedPt.r === r && mapSelectedPt.c === c;
+      if (selected || dragged) {
+        const halo = document.createElementNS(NS, 'circle');
+        halo.setAttribute('cx', cx.toFixed(1));
+        halo.setAttribute('cy', cy.toFixed(1));
+        halo.setAttribute('r', (16 * inv).toFixed(2));
+        halo.setAttribute('fill', dragged ? 'rgba(255, 209, 102, 0.35)' : 'rgba(127, 255, 158, 0.35)');
+        halo.style.pointerEvents = 'none';
+        svg.appendChild(halo);
+      }
       const hit = document.createElementNS(NS, 'circle');
       hit.setAttribute('cx', cx.toFixed(1));
       hit.setAttribute('cy', cy.toFixed(1));
@@ -926,16 +1004,32 @@ function drawMappingSvg(surface) {
       const dot = document.createElementNS(NS, 'circle');
       dot.setAttribute('cx', cx.toFixed(1));
       dot.setAttribute('cy', cy.toFixed(1));
-      dot.setAttribute('r', ((active ? 9 : 7) * inv).toFixed(2));
-      dot.setAttribute('fill', active ? '#f2cc60' : '#5b8cff');
-      dot.setAttribute('stroke', '#0d1015');
-      dot.setAttribute('stroke-width', (2 * inv).toFixed(2));
+      dot.setAttribute('r', ((dragged || selected ? 8 : 6.5) * inv).toFixed(2));
+      dot.setAttribute('fill', dragged ? '#ffd166' : (selected ? '#7fff9e' : '#50c878'));
+      dot.setAttribute('stroke', dragged || selected ? '#ffffff' : '#0b140d');
+      dot.setAttribute('stroke-width', ((dragged || selected ? 2.2 : 1.5) * inv).toFixed(2));
       dot.style.pointerEvents = 'none';
 
       svg.appendChild(dot);
       svg.appendChild(hit);
     }
   }
+}
+
+function syncMapDotInputs() {
+  const surface = getSelectedSurface(lastState && lastState.mapping);
+  const lbl = $('mapDotLbl');
+  const ix = $('mapDotX');
+  const iy = $('mapDotY');
+  if (!surface || !surface.control_points || !surface.control_points.length || !ix || !iy) return;
+  const rows = surface.control_points.length;
+  const cols = surface.control_points[0].length;
+  mapSelectedPt.r = Math.max(0, Math.min(rows - 1, mapSelectedPt.r));
+  mapSelectedPt.c = Math.max(0, Math.min(cols - 1, mapSelectedPt.c));
+  const pt = surface.control_points[mapSelectedPt.r][mapSelectedPt.c];
+  if (lbl) lbl.textContent = `Dot R${mapSelectedPt.r + 1}C${mapSelectedPt.c + 1}`;
+  if (document.activeElement !== ix) ix.value = Number(pt.x).toFixed(4);
+  if (document.activeElement !== iy) iy.value = Number(pt.y).toFixed(4);
 }
 
 function renderMapping(mapping) {
@@ -965,6 +1059,7 @@ function renderMapping(mapping) {
   if (mappingDrag || mappingPan || pinchStart) return; // Don't snap handles while user drags/pans/pinches
   const surface = getSelectedSurface(mapping);
   drawMappingSvg(surface);
+  syncMapDotInputs();
 }
 
 function svgEventToNorm(ev) {
@@ -995,6 +1090,54 @@ $('resetMeshBtn').addEventListener('click', () => {
 $('mapZoomOutBtn').addEventListener('click', () => setMapZoom(mapZoom / 1.35));
 $('mapZoomInBtn').addEventListener('click', () => setMapZoom(mapZoom * 1.35));
 $('mapZoomResetBtn').addEventListener('click', () => resetMapView());
+
+function onMapDotInput() {
+  const surface = getSelectedSurface(lastState && lastState.mapping);
+  if (!surface || !surface.control_points[mapSelectedPt.r]) return;
+  const x = parseFloat($('mapDotX').value);
+  const y = parseFloat($('mapDotY').value);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const cx = Math.max(-3.0, Math.min(4.0, x));
+  const cy = Math.max(-3.0, Math.min(4.0, y));
+  const pt = surface.control_points[mapSelectedPt.r][mapSelectedPt.c];
+  pt.x = cx;
+  pt.y = cy;
+  $('mappingCoords').textContent = `R${mapSelectedPt.r + 1}C${mapSelectedPt.c + 1} (${cx.toFixed(3)}, ${cy.toFixed(3)})`;
+  sendMappingPoint(surface.id, mapSelectedPt.r, mapSelectedPt.c, cx, cy, true);
+  drawMappingSvg(surface);
+}
+function nudgeMapDot(axis, delta) {
+  const surface = getSelectedSurface(lastState && lastState.mapping);
+  if (!surface || !surface.control_points[mapSelectedPt.r]) return;
+  const pt = surface.control_points[mapSelectedPt.r][mapSelectedPt.c];
+  pt[axis] = Math.round(Math.max(-3.0, Math.min(4.0, Number(pt[axis]) + delta)) * 10000) / 10000;
+  syncMapDotInputs();
+  $('mappingCoords').textContent = `R${mapSelectedPt.r + 1}C${mapSelectedPt.c + 1} (${pt.x.toFixed(3)}, ${pt.y.toFixed(3)})`;
+  sendMappingPoint(surface.id, mapSelectedPt.r, mapSelectedPt.c, pt.x, pt.y, true);
+  drawMappingSvg(surface);
+}
+$('mapXDec').addEventListener('click', () => nudgeMapDot('x', -0.001));
+$('mapXInc').addEventListener('click', () => nudgeMapDot('x', 0.001));
+$('mapYDec').addEventListener('click', () => nudgeMapDot('y', -0.001));
+$('mapYInc').addEventListener('click', () => nudgeMapDot('y', 0.001));
+$('mapDotResetBtn').addEventListener('click', () => {
+  const surface = getSelectedSurface(lastState && lastState.mapping);
+  if (!surface || !surface.control_points || !surface.control_points.length) return;
+  const rows = surface.control_points.length;
+  const { r, c } = mapSelectedPt;
+  if (!surface.control_points[r] || !surface.control_points[r][c]) return;
+  const cols = surface.control_points[r].length;
+  const dx = Math.round((c / Math.max(1, cols - 1)) * 10000) / 10000;
+  const dy = Math.round((r / Math.max(1, rows - 1)) * 10000) / 10000;
+  surface.control_points[r][c].x = dx;
+  surface.control_points[r][c].y = dy;
+  syncMapDotInputs();
+  $('mappingCoords').textContent = `R${r + 1}C${c + 1} (${dx.toFixed(3)}, ${dy.toFixed(3)})`;
+  sendMappingPoint(surface.id, r, c, dx, dy, true);
+  drawMappingSvg(surface);
+});
+$('mapDotX').addEventListener('input', onMapDotInput);
+$('mapDotY').addEventListener('input', onMapDotInput);
 
 const _mapSvg = $('mappingSvg');
 _mapSvg.addEventListener('wheel', (ev) => {
@@ -1028,7 +1171,9 @@ _mapSvg.addEventListener('pointerdown', (ev) => {
   ev.preventDefault();
   _mapSvg.setPointerCapture(ev.pointerId);
   if (rowAttr !== undefined && colAttr !== undefined) {
+    mapSelectedPt = { r: Number(rowAttr), c: Number(colAttr) };
     mappingDrag = { surfaceId: surface.id, row: Number(rowAttr), col: Number(colAttr), pointerId: ev.pointerId };
+    syncMapDotInputs();
     drawMappingSvg(surface);
   } else {
     // Drag empty canvas background to pan
@@ -1068,6 +1213,7 @@ _mapSvg.addEventListener('pointermove', (ev) => {
   pt.x = x;
   pt.y = y;
   $('mappingCoords').textContent = `R${mappingDrag.row + 1}C${mappingDrag.col + 1} (${x.toFixed(3)}, ${y.toFixed(3)})`;
+  syncMapDotInputs();
   drawMappingSvg(surface);
   sendMappingPoint(surface.id, mappingDrag.row, mappingDrag.col, x, y, false);
 });

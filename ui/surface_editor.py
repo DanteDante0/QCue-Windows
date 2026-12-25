@@ -95,6 +95,7 @@ class MeshCanvas(QWidget):
 
     mesh_changed = Signal()
     zoom_changed = Signal(float)
+    point_selected = Signal(int, int)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -102,6 +103,7 @@ class MeshCanvas(QWidget):
         self._surface: ProjectionSurface | None = None
         self._aspect: float = 16.0 / 9.0
         self._drag_rc: tuple[int, int] | None = None
+        self._selected_rc: tuple[int, int] | None = (0, 0)
         self._zoom: float = 1.0
         self._pan_x: float = 0.0
         self._pan_y: float = 0.0
@@ -191,9 +193,19 @@ class MeshCanvas(QWidget):
                 p = grid[r][c]
                 px, py = self._norm_to_px(p["x"], p["y"])
                 is_dragged = self._drag_rc == (r, c)
-                painter.setBrush(QBrush(QColor("#FFD166" if is_dragged else "#50C878")))
-                painter.setPen(QPen(QColor("#000000"), 1.5))
-                painter.drawEllipse(QPointF(px, py), 7 if is_dragged else 6, 7 if is_dragged else 6)
+                is_selected = self._selected_rc == (r, c)
+                if is_selected or is_dragged:
+                    glow_col = QColor(255, 209, 102, 85) if is_dragged else QColor(80, 200, 120, 95)
+                    painter.setBrush(QBrush(glow_col))
+                    painter.setPen(Qt.NoPen)
+                    painter.drawEllipse(QPointF(px, py), 14, 14)
+                    painter.setBrush(QBrush(QColor("#FFD166" if is_dragged else "#7FFF9E")))
+                    painter.setPen(QPen(QColor("#FFFFFF"), 2.0))
+                    painter.drawEllipse(QPointF(px, py), 7.5, 7.5)
+                else:
+                    painter.setBrush(QBrush(QColor("#50C878")))
+                    painter.setPen(QPen(QColor("#000000"), 1.5))
+                    painter.drawEllipse(QPointF(px, py), 6, 6)
 
     def mousePressEvent(self, event) -> None:
         if self._surface is None:
@@ -216,6 +228,8 @@ class MeshCanvas(QWidget):
                     best_rc = (r, c)
         if best_rc is not None:
             self._drag_rc = best_rc
+            self._selected_rc = best_rc
+            self.point_selected.emit(best_rc[0], best_rc[1])
             self.update()
 
     def mouseMoveEvent(self, event) -> None:
@@ -367,16 +381,35 @@ class SurfaceEditorWidget(QWidget):
         )
         mesh_layout.addWidget(self.mesh_canvas, 1)
 
-        blend_row = QHBoxLayout()
-        self.blend_spins: dict[str, QDoubleSpinBox] = {}
-        for side in ("left", "right", "top", "bottom"):
-            sp = QDoubleSpinBox()
-            sp.setRange(0.0, 0.5)
-            sp.setSingleStep(0.02)
-            sp.setPrefix(f"{side[0].upper()}: ")
-            self.blend_spins[side] = sp
-            blend_row.addWidget(sp)
-        mesh_layout.addLayout(blend_row)
+        dot_row = QHBoxLayout()
+        dot_row.setContentsMargins(0, 0, 0, 0)
+        dot_row.setSpacing(6)
+        self.dot_coord_lbl = QLabel("Dot (0,0):")
+        self.dot_coord_lbl.setStyleSheet("color: #9be9a8; font-weight: 600; font-size: 11px;")
+        self.dot_x_spin = QDoubleSpinBox()
+        self.dot_x_spin.setRange(-3.0, 4.0)
+        self.dot_x_spin.setSingleStep(0.001)
+        self.dot_x_spin.setDecimals(4)
+        self.dot_x_spin.setMaximumWidth(92)
+        self.dot_x_spin.setPrefix("X: ")
+        self.dot_x_spin.setToolTip("Fine X position of the selected mapping vertex")
+        self.dot_y_spin = QDoubleSpinBox()
+        self.dot_y_spin.setRange(-3.0, 4.0)
+        self.dot_y_spin.setSingleStep(0.001)
+        self.dot_y_spin.setDecimals(4)
+        self.dot_y_spin.setMaximumWidth(92)
+        self.dot_y_spin.setPrefix("Y: ")
+        self.dot_y_spin.setToolTip("Fine Y position of the selected mapping vertex")
+        self.dot_reset_btn = QPushButton("↺")
+        self.dot_reset_btn.setFixedWidth(28)
+        self.dot_reset_btn.setToolTip("Reset selected dot to its default grid position")
+        dot_row.addWidget(self.dot_coord_lbl)
+        dot_row.addWidget(self.dot_x_spin)
+        dot_row.addWidget(self.dot_y_spin)
+        dot_row.addWidget(self.dot_reset_btn)
+        dot_row.addStretch(1)
+        mesh_layout.addLayout(dot_row)
+
         left_tabs.addTab(mesh_tab, "Surface Mesh & Output")
 
         # Vignette sub-tab: one clear labeled row per control inside a compact scroll area
@@ -772,8 +805,10 @@ class SurfaceEditorWidget(QWidget):
         self.test_grid_chk.toggled.connect(self._manager.set_test_pattern)
         self.preview_scrub_sl.valueChanged.connect(self._on_preview_scrub_changed)
         self.mesh_canvas.mesh_changed.connect(self._on_mesh_changed)
-        for sp in self.blend_spins.values():
-            sp.valueChanged.connect(self._on_surface_props_changed)
+        self.mesh_canvas.point_selected.connect(self._sync_dot_spins)
+        self.dot_x_spin.valueChanged.connect(self._on_dot_spin_changed)
+        self.dot_y_spin.valueChanged.connect(self._on_dot_spin_changed)
+        self.dot_reset_btn.clicked.connect(self._reset_selected_dot)
 
         self.vig_enable_chk.toggled.connect(self._on_vignette_changed)
         self.vig_style_combo.currentTextChanged.connect(self._on_vignette_changed)
@@ -1042,8 +1077,6 @@ class SurfaceEditorWidget(QWidget):
             d_idx = self.display_combo.findData(surf.display_index)
             if d_idx >= 0:
                 self.display_combo.setCurrentIndex(d_idx)
-            for side, sp in self.blend_spins.items():
-                sp.setValue(float(surf.edge_blend.get(side, 0.0)))
 
             v = dict(default_vignette())
             v.update(surf.vignette or {})
@@ -1111,8 +1144,6 @@ class SurfaceEditorWidget(QWidget):
         if surf is None:
             return
         surf.display_index = self.current_display_index()
-        for side, sp in self.blend_spins.items():
-            surf.edge_blend[side] = sp.value()
         self.show_modified.emit()
 
     def _on_vignette_changed(self) -> None:
@@ -1201,7 +1232,61 @@ class SurfaceEditorWidget(QWidget):
         if isinstance(self._cue, VideoCue):
             self.reencode_requested.emit(self._cue)
 
+    def _sync_dot_spins(self, r: int | None = None, c: int | None = None) -> None:
+        surf = self._current_surface()
+        if surf is None or not surf.control_points:
+            return
+        if r is None or c is None:
+            rc = self.mesh_canvas._selected_rc or (0, 0)
+            r, c = rc
+        r = max(0, min(r, len(surf.control_points) - 1))
+        c = max(0, min(c, len(surf.control_points[r]) - 1))
+        self.mesh_canvas._selected_rc = (r, c)
+        pt = surf.control_points[r][c]
+        self.dot_coord_lbl.setText(f"Dot ({r},{c}):")
+        self.dot_x_spin.blockSignals(True)
+        self.dot_y_spin.blockSignals(True)
+        self.dot_x_spin.setValue(float(pt["x"]))
+        self.dot_y_spin.setValue(float(pt["y"]))
+        self.dot_x_spin.blockSignals(False)
+        self.dot_y_spin.blockSignals(False)
+
+    def _on_dot_spin_changed(self) -> None:
+        if self._updating:
+            return
+        surf = self._current_surface()
+        rc = self.mesh_canvas._selected_rc
+        if surf is None or rc is None:
+            return
+        r, c = rc
+        if 0 <= r < len(surf.control_points) and 0 <= c < len(surf.control_points[r]):
+            surf.control_points[r][c]["x"] = float(self.dot_x_spin.value())
+            surf.control_points[r][c]["y"] = float(self.dot_y_spin.value())
+            self.mesh_canvas.update()
+            self.preview_widget.update()
+            self.show_modified.emit()
+
+    def _reset_selected_dot(self) -> None:
+        surf = self._current_surface()
+        rc = self.mesh_canvas._selected_rc
+        if surf is None or rc is None or not surf.control_points:
+            return
+        r, c = rc
+        rows = len(surf.control_points)
+        if not (0 <= r < rows):
+            return
+        cols = len(surf.control_points[r])
+        if not (0 <= c < cols):
+            return
+        surf.control_points[r][c]["x"] = c / max(1, cols - 1)
+        surf.control_points[r][c]["y"] = r / max(1, rows - 1)
+        self._sync_dot_spins(r, c)
+        self.mesh_canvas.update()
+        self.preview_widget.update()
+        self.show_modified.emit()
+
     def _on_mesh_changed(self) -> None:
+        self._sync_dot_spins()
         self.preview_widget.update()
         self.show_modified.emit()
 

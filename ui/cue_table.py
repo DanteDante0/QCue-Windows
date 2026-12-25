@@ -323,8 +323,7 @@ class CueTableModel(QAbstractTableModel):
                 if role == Qt.EditRole:
                     return cue.name
                 if isinstance(cue, GroupCue):
-                    arrow = "▾" if cue.expanded else "▸"
-                    return f"{arrow} {cue.name}"
+                    return f"     {cue.name}"
                 if indent > 0:
                     return f"    └─ {cue.name}"
                 return cue.name
@@ -515,7 +514,23 @@ class CueRowDelegate(QStyledItemDelegate):
             painter.drawLine(opt.rect.left(), opt.rect.bottom(), opt.rect.right(), opt.rect.bottom())
             painter.restore()
 
-        if col == COL_ARMED:
+        if col == COL_NAME and isinstance(cue, GroupCue):
+            from PySide6.QtCore import QPointF
+            from PySide6.QtGui import QPolygonF
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setBrush(QBrush(QColor("#C7D4EA")))
+            painter.setPen(Qt.NoPen)
+            cx = float(opt.rect.left() + 13)
+            cy = float(opt.rect.center().y())
+            if cue.expanded:
+                tri = QPolygonF([QPointF(cx - 5.5, cy - 3.5), QPointF(cx + 5.5, cy - 3.5), QPointF(cx, cy + 4.5)])
+            else:
+                tri = QPolygonF([QPointF(cx - 3.5, cy - 5.5), QPointF(cx + 4.5, cy), QPointF(cx - 3.5, cy + 5.5)])
+            painter.drawPolygon(tri)
+            painter.restore()
+
+        elif col == COL_ARMED:
             bar_color = "#50C878" if rt.state == CueState.RUNNING else (cue.color or "#3A3A3C")
             bar_rect = QRect(opt.rect.left(), opt.rect.top() + 1, 4, opt.rect.height() - 2)
             painter.fillRect(bar_rect, QColor(bar_color))
@@ -553,6 +568,7 @@ class CueTableView(QTableView):
     ungroup_selected_requested = Signal()
     remove_from_group_requested = Signal()
     toggle_group_expanded_requested = Signal(str)  # group_cue_id
+    add_to_cards_requested = Signal()
     retarget_cue_requested = Signal(str, str)  # interactive_cue_id, target_cue_id
 
     INTERNAL_ROW_MIME = "application/x-showcue-row"
@@ -901,6 +917,12 @@ class CueTableView(QTableView):
         elif isinstance(cue, BaseCue) and self._engine.show.parent_group_of(cue.id) is not None:
             act_rem = menu.addAction("Remove from Group")
             act_rem.triggered.connect(self.remove_from_group_requested.emit)
+        if cue is not None or self.selectionModel().hasSelection():
+            menu.addSeparator()
+            selected_rows = self.selectionModel().selectedRows()
+            card_lbl = "Add Selected to Card(s)" if len(selected_rows) > 1 else "Add to Card"
+            act_card = menu.addAction(card_lbl)
+            act_card.triggered.connect(self.add_to_cards_requested.emit)
         menu.exec(self.viewport().mapToGlobal(pos))
 
     def edit(self, index: QModelIndex, trigger: QAbstractItemView.EditTrigger, event) -> bool:

@@ -381,6 +381,13 @@ class StagePad2D(QWidget):
         self.setMinimumSize(110, 100)
         self._pan = 32768
         self._tilt = 16384
+        self._invert_h = False
+        self._invert_v = False
+
+    def set_invert(self, invert_h: bool, invert_v: bool) -> None:
+        self._invert_h = bool(invert_h)
+        self._invert_v = bool(invert_v)
+        self.update()
 
     @property
     def pan_16bit(self) -> int:
@@ -408,8 +415,14 @@ class StagePad2D(QWidget):
         painter.drawLine(rect.left(), cy, rect.right(), cy)
         painter.drawLine(cx, rect.top(), cx, rect.bottom())
 
-        px = rect.left() + (self._pan / 65535.0) * rect.width()
-        py = rect.top() + (self._tilt / 65535.0) * rect.height()
+        nx = self._pan / 65535.0
+        ny = self._tilt / 65535.0
+        if self._invert_h:
+            nx = 1.0 - nx
+        if self._invert_v:
+            ny = 1.0 - ny
+        px = rect.left() + nx * rect.width()
+        py = rect.top() + ny * rect.height()
         painter.setPen(QPen(QColor("#50C878"), 2))
         painter.setBrush(QBrush(QColor("#1E5631")))
         painter.drawEllipse(QPointF(px, py), 7, 7)
@@ -425,6 +438,10 @@ class StagePad2D(QWidget):
         rect = self.rect().adjusted(4, 4, -4, -4)
         nx = max(0.0, min(1.0, (pos.x() - rect.left()) / max(1.0, rect.width())))
         ny = max(0.0, min(1.0, (pos.y() - rect.top()) / max(1.0, rect.height())))
+        if self._invert_h:
+            nx = 1.0 - nx
+        if self._invert_v:
+            ny = 1.0 - ny
         pan = int(round(nx * 65535))
         tilt = int(round(ny * 65535))
         self.set_pan_tilt(pan, tilt)
@@ -479,10 +496,17 @@ class LightInspectorWidget(QWidget):
         self.uni_spin = QSpinBox()
         self.uni_spin.setRange(0, 15)
         self.uni_spin.setPrefix("U")
+        self.uni_spin.setFixedWidth(58)
         self.addr_spin = QSpinBox()
         self.addr_spin.setRange(1, 512)
         self.addr_spin.setPrefix("DMX ")
-        self.next_free_btn = QPushButton("Next Free")
+        self.addr_spin.setFixedWidth(86)
+        self.qty_spin = QSpinBox()
+        self.qty_spin.setRange(1, 64)
+        self.qty_spin.setValue(1)
+        self.qty_spin.setPrefix("×")
+        self.qty_spin.setFixedWidth(54)
+        self.qty_spin.setToolTip("Number of fixtures to add at once")
         self.label_edit = QLineEdit()
         self.label_edit.setPlaceholderText("Fixture Label")
         self.label_edit.setMaximumWidth(140)
@@ -496,9 +520,9 @@ class LightInspectorWidget(QWidget):
 
         patch_row2.addWidget(self.uni_spin)
         patch_row2.addWidget(self.addr_spin)
-        patch_row2.addWidget(self.next_free_btn)
-        patch_row2.addWidget(self.add_patch_btn)
+        patch_row2.addWidget(self.qty_spin)
         patch_row2.addWidget(self.label_edit, 1)
+        patch_row2.addWidget(self.add_patch_btn)
         patch_layout.addLayout(patch_row1)
         patch_layout.addLayout(patch_row2)
 
@@ -857,8 +881,46 @@ class LightInspectorWidget(QWidget):
         right_layout = QVBoxLayout(right_box)
         self.stage_pad = StagePad2D()
         right_layout.addWidget(self.stage_pad, 1)
-        self.pan_tilt_label = QLabel("Pan: 32768 | Tilt: 16384")
-        right_layout.addWidget(self.pan_tilt_label)
+        pt_row = QHBoxLayout()
+        pt_row.setSpacing(6)
+        pt_row.addWidget(QLabel("Pan:"))
+        self.pan_spin = QSpinBox()
+        self.pan_spin.setRange(0, 65535)
+        self.pan_spin.setSingleStep(1)
+        self.pan_spin.setValue(32768)
+        self.pan_spin.setFixedWidth(74)
+        self.pan_spin.setToolTip("16-bit Pan (0–65535)")
+        pt_row.addWidget(self.pan_spin)
+        pt_row.addSpacing(6)
+        pt_row.addWidget(QLabel("Tilt:"))
+        self.tilt_spin = QSpinBox()
+        self.tilt_spin.setRange(0, 65535)
+        self.tilt_spin.setSingleStep(1)
+        self.tilt_spin.setValue(16384)
+        self.tilt_spin.setFixedWidth(74)
+        self.tilt_spin.setToolTip("16-bit Tilt (0–65535)")
+        pt_row.addWidget(self.tilt_spin)
+        pt_row.addSpacing(4)
+        self.home_pt_btn = QPushButton("Home")
+        self.home_pt_btn.setFixedWidth(56)
+        self.home_pt_btn.setToolTip(
+            "Save current Pan/Tilt as Home (recalled on bootup).\n"
+            "Right-click to go to Home or reset to default."
+        )
+        self.home_pt_btn.setContextMenuPolicy(Qt.CustomContextMenu)
+        pt_row.addWidget(self.home_pt_btn)
+        pt_row.addStretch(1)
+        right_layout.addLayout(pt_row)
+        inv_row = QHBoxLayout()
+        inv_row.setSpacing(10)
+        self.invert_h_chk = QCheckBox("Invert H (Pan)")
+        self.invert_h_chk.setToolTip("Invert horizontal pad direction for Pan")
+        self.invert_v_chk = QCheckBox("Invert V (Tilt)")
+        self.invert_v_chk.setToolTip("Invert vertical pad direction for Tilt")
+        inv_row.addWidget(self.invert_h_chk)
+        inv_row.addWidget(self.invert_v_chk)
+        inv_row.addStretch(1)
+        right_layout.addLayout(inv_row)
         self.zone_row = QHBoxLayout()
         right_layout.addLayout(self.zone_row)
         zone_crud_row = QHBoxLayout()
@@ -879,7 +941,8 @@ class LightInspectorWidget(QWidget):
         # Wire signals
         self.new_profile_btn.clicked.connect(self._create_custom_profile)
         self.edit_profile_btn.clicked.connect(self._edit_current_profile)
-        self.next_free_btn.clicked.connect(self._compute_next_free_address)
+        self.profile_combo.currentIndexChanged.connect(lambda _i: self._compute_next_free_address())
+        self.uni_spin.valueChanged.connect(lambda _v: self._compute_next_free_address())
         self.add_patch_btn.clicked.connect(self._add_patched_fixture)
         self.remove_patch_btn.clicked.connect(self._remove_selected_fixtures)
         self.patch_table.itemSelectionChanged.connect(self._on_patch_selection_changed)
@@ -934,6 +997,13 @@ class LightInspectorWidget(QWidget):
         for s in self._rgbwauv_sliders:
             s.valueChanged.connect(self._on_slider_edited)
         self.stage_pad.position_changed.connect(self._on_stage_pad_moved)
+        self.pan_spin.valueChanged.connect(lambda _v: self._on_pan_tilt_spin_changed())
+        self.tilt_spin.valueChanged.connect(lambda _v: self._on_pan_tilt_spin_changed())
+        self.home_pt_btn.clicked.connect(self._save_home_pan_tilt)
+        self.home_pt_btn.customContextMenuRequested.connect(self._home_pt_context_menu)
+        self.invert_h_chk.toggled.connect(self._on_pad_invert_toggled)
+        self.invert_v_chk.toggled.connect(self._on_pad_invert_toggled)
+        self._load_home_pan_tilt()
         self.record_cue_btn.clicked.connect(self._on_record_cue_clicked)
         self.update_cue_btn.clicked.connect(self._on_update_cue_clicked)
         self.label_edit.returnPressed.connect(self._add_patched_fixture)
@@ -1365,7 +1435,7 @@ class LightInspectorWidget(QWidget):
                 pan16 = (pan_c << 8) | pan_f
                 tilt16 = (tilt_c << 8) | tilt_f
                 self.stage_pad.set_pan_tilt(pan16, tilt16)
-                self.pan_tilt_label.setText(f"Pan: {pan16} | Tilt: {tilt16}")
+                self._set_pan_tilt_spins(pan16, tilt16)
         finally:
             self._updating_ui = False
 
@@ -2047,17 +2117,30 @@ class LightInspectorWidget(QWidget):
         self._refresh_zones()
         self.show_modified.emit()
 
+    def _find_next_free_dmx(self, uni: int, footprint: int, start_from: int = 1) -> int | None:
+        if self._show is None:
+            return None
+        fp = max(1, int(footprint))
+        occupied: set[int] = set()
+        for fx in self._show.patch:
+            if fx.universe == uni:
+                fx_fp = max(1, int(self._artnet.profiles.get(fx.profile_id, {}).get("footprint", 1)))
+                for ch in range(fx.dmx_address, min(513, fx.dmx_address + fx_fp)):
+                    occupied.add(ch)
+        for addr in range(max(1, start_from), 513 - fp + 1):
+            if all(ch not in occupied for ch in range(addr, addr + fp)):
+                return addr
+        return None
+
     def _compute_next_free_address(self) -> None:
         if self._show is None:
             return
         uni = self.uni_spin.value()
-        highest_end = 1
-        for fx in self._show.patch:
-            if fx.universe == uni:
-                footprint = int(self._artnet.profiles.get(fx.profile_id, {}).get("footprint", 1))
-                highest_end = max(highest_end, fx.dmx_address + footprint)
+        pid = self.profile_combo.currentData()
+        fp = int(self._artnet.profiles.get(pid, {}).get("footprint", 1)) if pid else 1
+        free_addr = self._find_next_free_dmx(uni, fp)
         self.addr_spin.blockSignals(True)
-        self.addr_spin.setValue(min(512, highest_end))
+        self.addr_spin.setValue(free_addr if free_addr is not None else 1)
         self.addr_spin.blockSignals(False)
 
     def _on_addr_editing_finished(self) -> None:
@@ -2069,17 +2152,59 @@ class LightInspectorWidget(QWidget):
             return
         pid = self.profile_combo.currentData()
         uni = self.uni_spin.value()
-        addr = self.addr_spin.value()
+        fp = max(1, int(self._artnet.profiles.get(pid, {}).get("footprint", 1))) if pid else 1
+        qty = self.qty_spin.value() if hasattr(self, "qty_spin") else 1
+        base_label = self.label_edit.text().strip()
         next_ch = max((fx.channel_num for fx in self._show.patch), default=0) + 1
-        label = self.label_edit.text().strip() or f"Fixture {next_ch}"
-        self._show.patch.append(
-            PatchedFixture(channel_num=next_ch, label=label, profile_id=pid, universe=uni, dmx_address=addr)
-        )
-        self.label_edit.clear()
-        self._artnet.configure_from_show(self._show)
-        self._refresh_patch_table()
-        self._compute_next_free_address()
-        self.show_modified.emit()
+        req_addr = self.addr_spin.value()
+
+        added = 0
+        for i in range(qty):
+            if i == 0:
+                addr = req_addr
+                occupied = {
+                    ch
+                    for fx in self._show.patch
+                    if fx.universe == uni
+                    for ch in range(
+                        fx.dmx_address,
+                        min(513, fx.dmx_address + max(1, int(self._artnet.profiles.get(fx.profile_id, {}).get("footprint", 1)))),
+                    )
+                }
+                if any(ch in occupied for ch in range(addr, min(513, addr + fp))) or addr + fp - 1 > 512:
+                    found = self._find_next_free_dmx(uni, fp)
+                    if found is None:
+                        break
+                    addr = found
+            else:
+                found = self._find_next_free_dmx(uni, fp, start_from=req_addr + fp)
+                if found is None:
+                    found = self._find_next_free_dmx(uni, fp)
+                if found is None:
+                    break
+                addr = found
+            req_addr = addr
+            label = (f"{base_label} {i + 1}" if qty > 1 else base_label) if base_label else f"Fixture {next_ch}"
+            self._show.patch.append(
+                PatchedFixture(channel_num=next_ch, label=label, profile_id=pid, universe=uni, dmx_address=addr)
+            )
+            next_ch += 1
+            added += 1
+
+        if added < qty:
+            QMessageBox.warning(
+                self,
+                "Universe Full",
+                f"Only added {added} of {qty} fixture(s) — not enough free DMX addresses left in Universe {uni}.",
+            )
+        if added > 0:
+            self.label_edit.clear()
+            if hasattr(self, "qty_spin"):
+                self.qty_spin.setValue(1)
+            self._artnet.configure_from_show(self._show)
+            self._refresh_patch_table()
+            self._compute_next_free_address()
+            self.show_modified.emit()
 
     def _remove_selected_fixtures(self) -> None:
         if self._show is None or self._locked:
@@ -2094,6 +2219,7 @@ class LightInspectorWidget(QWidget):
         self._artnet.configure_from_show(self._show)
         self._refresh_patch_table()
         self._refresh_groups()
+        self._compute_next_free_address()
         self.show_modified.emit()
 
     def _selected_fixtures_have_color(self) -> bool:
@@ -2263,10 +2389,12 @@ class LightInspectorWidget(QWidget):
             tilt = st.get("tilt_16bit")
             if pan is not None and tilt is not None:
                 self.stage_pad.set_pan_tilt(pan, tilt)
-                self.pan_tilt_label.setText(f"Pan: {pan} | Tilt: {tilt}")
+                self._set_pan_tilt_spins(pan, tilt)
             else:
-                self.stage_pad.set_pan_tilt(32768, 16384)
-                self.pan_tilt_label.setText("Pan: 32768 | Tilt: 16384")
+                hp = getattr(self, "_home_pan", 32768)
+                ht = getattr(self, "_home_tilt", 16384)
+                self.stage_pad.set_pan_tilt(hp, ht)
+                self._set_pan_tilt_spins(hp, ht)
         finally:
             self._updating_ui = False
 
@@ -2319,8 +2447,90 @@ class LightInspectorWidget(QWidget):
         self._sync_wheel_from_rgb(r, g, b)
         self._commit_controls_to_cue_and_live()
 
+    def _load_home_pan_tilt(self) -> None:
+        settings = QSettings("QCue", "ShowCue")
+        raw_p = settings.value("stage_pad/home_pan", None)
+        raw_t = settings.value("stage_pad/home_tilt", None)
+        if raw_p is not None and raw_t is not None:
+            try:
+                self._home_pan = max(0, min(65535, int(raw_p)))
+                self._home_tilt = max(0, min(65535, int(raw_t)))
+                self._artnet.set_home_pan_tilt(self._home_pan, self._home_tilt)
+            except (TypeError, ValueError):
+                self._home_pan = 32768
+                self._home_tilt = 16384
+        else:
+            self._home_pan = 32768
+            self._home_tilt = 16384
+        self.stage_pad.set_pan_tilt(self._home_pan, self._home_tilt)
+        self._set_pan_tilt_spins(self._home_pan, self._home_tilt)
+        inv_h = str(settings.value("stage_pad/invert_h", "false")).lower() in ("1", "true", "yes")
+        inv_v = str(settings.value("stage_pad/invert_v", "false")).lower() in ("1", "true", "yes")
+        self.invert_h_chk.blockSignals(True)
+        self.invert_v_chk.blockSignals(True)
+        self.invert_h_chk.setChecked(inv_h)
+        self.invert_v_chk.setChecked(inv_v)
+        self.invert_h_chk.blockSignals(False)
+        self.invert_v_chk.blockSignals(False)
+        self.stage_pad.set_invert(inv_h, inv_v)
+
+    def _on_pad_invert_toggled(self) -> None:
+        inv_h = self.invert_h_chk.isChecked()
+        inv_v = self.invert_v_chk.isChecked()
+        settings = QSettings("QCue", "ShowCue")
+        settings.setValue("stage_pad/invert_h", inv_h)
+        settings.setValue("stage_pad/invert_v", inv_v)
+        self.stage_pad.set_invert(inv_h, inv_v)
+
+    def _save_home_pan_tilt(self) -> None:
+        pan = self.pan_spin.value()
+        tilt = self.tilt_spin.value()
+        self._home_pan = pan
+        self._home_tilt = tilt
+        settings = QSettings("QCue", "ShowCue")
+        settings.setValue("stage_pad/home_pan", pan)
+        settings.setValue("stage_pad/home_tilt", tilt)
+        self._artnet.set_home_pan_tilt(pan, tilt)
+        self.home_pt_btn.setText("Saved")
+        QTimer.singleShot(1200, lambda: self.home_pt_btn.setText("Home"))
+
+    def _home_pt_context_menu(self, pos) -> None:
+        menu = QMenu(self.home_pt_btn)
+        go_act = menu.addAction(f"Go to Home ({self._home_pan}, {self._home_tilt})")
+        reset_act = menu.addAction("Reset Home to Default (32768, 16384)")
+        chosen = menu.exec(self.home_pt_btn.mapToGlobal(pos))
+        if chosen is go_act:
+            self.stage_pad.set_pan_tilt(self._home_pan, self._home_tilt)
+            self._set_pan_tilt_spins(self._home_pan, self._home_tilt)
+            self._commit_controls_to_cue_and_live(pan_tilt=(self._home_pan, self._home_tilt))
+        elif chosen is reset_act:
+            self._home_pan = 32768
+            self._home_tilt = 16384
+            settings = QSettings("QCue", "ShowCue")
+            settings.remove("stage_pad/home_pan")
+            settings.remove("stage_pad/home_tilt")
+            self._artnet.set_home_pan_tilt(None, None)
+            self.stage_pad.set_pan_tilt(32768, 16384)
+            self._set_pan_tilt_spins(32768, 16384)
+
+    def _set_pan_tilt_spins(self, pan: int, tilt: int) -> None:
+        self.pan_spin.blockSignals(True)
+        self.tilt_spin.blockSignals(True)
+        self.pan_spin.setValue(max(0, min(65535, int(pan))))
+        self.tilt_spin.setValue(max(0, min(65535, int(tilt))))
+        self.pan_spin.blockSignals(False)
+        self.tilt_spin.blockSignals(False)
+
+    def _on_pan_tilt_spin_changed(self) -> None:
+        if self._updating_ui:
+            return
+        pan = self.pan_spin.value()
+        tilt = self.tilt_spin.value()
+        self.stage_pad.set_pan_tilt(pan, tilt)
+        self._commit_controls_to_cue_and_live(pan_tilt=(pan, tilt))
+
     def _on_stage_pad_moved(self, pan: int, tilt: int) -> None:
-        self.pan_tilt_label.setText(f"Pan: {pan} | Tilt: {tilt}")
+        self._set_pan_tilt_spins(pan, tilt)
         if self._updating_ui:
             return
         self._commit_controls_to_cue_and_live(pan_tilt=(pan, tilt))
@@ -2329,7 +2539,7 @@ class LightInspectorWidget(QWidget):
         self._active_zone_id = zone_id
         self._refresh_zones()
         self.stage_pad.set_pan_tilt(pan, tilt)
-        self.pan_tilt_label.setText(f"Pan: {pan} | Tilt: {tilt}")
+        self._set_pan_tilt_spins(pan, tilt)
         self._commit_controls_to_cue_and_live(pan_tilt=(pan, tilt), zone_id=zone_id)
 
     def _commit_controls_to_cue_and_live(

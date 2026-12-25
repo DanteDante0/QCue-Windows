@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -300,6 +301,11 @@ class CardsInspectorWidget(QWidget):
         )
         bar.addWidget(self.edit_mode_btn)
 
+        self.clear_all_btn = QPushButton("Clear All")
+        self.clear_all_btn.setToolTip("Remove all card assignments from the grid.")
+        self.clear_all_btn.clicked.connect(self._on_clear_all_clicked)
+        bar.addWidget(self.clear_all_btn)
+
         bar.addStretch(1)
 
         self.status_label = QLabel("Click to trigger. Enable Edit Mode to edit or drag cards.")
@@ -375,10 +381,13 @@ class CardsInspectorWidget(QWidget):
                 "cols": self.cols_spin.value(),
                 "slots": [],
             }
+        displayed_slot = self._slot_map().get((row, col))
+        raw_slots = self._show.cards_grid.get("slots", [])
         slots = [
             s
-            for s in self._show.cards_grid.get("slots", [])
-            if not (int(s.get("row", -1)) == row and int(s.get("col", -1)) == col)
+            for s in raw_slots
+            if s is not displayed_slot
+            and not (int(s.get("row", -1)) == row and int(s.get("col", -1)) == col)
         ]
         if cue_number:
             slot_entry = {"row": row, "col": col, "cue_number": cue_number, "label": label}
@@ -463,6 +472,95 @@ class CardsInspectorWidget(QWidget):
         for (r, c), btn in self._buttons.items():
             self._update_button_display(btn, r, c)
 
+    def add_cues_to_cards(self, cues: list[BaseCue]) -> tuple[int, list[str]]:
+        """Auto-populate the next available empty card slot(s) with the given cue(s)."""
+        if not self._show or not cues:
+            return 0, []
+        if not isinstance(self._show.cards_grid, dict):
+            self._show.cards_grid = {
+                "rows": self.rows_spin.value(),
+                "cols": self.cols_spin.value(),
+                "slots": [],
+            }
+        rows = self.rows_spin.value()
+        cols = self.cols_spin.value()
+        occupied = self._slot_map()
+        empty_cells = [
+            (r, c)
+            for r in range(rows)
+            for c in range(cols)
+            if (r, c) not in occupied or not str(occupied[(r, c)].get("cue_number", "")).strip()
+        ]
+        slots = list(self._show.cards_grid.get("slots", []))
+        used_nums: set[str] = {
+            str(getattr(c, "number", "") or "").strip().upper()
+            for c in self._show.cues
+            if str(getattr(c, "number", "") or "").strip()
+        }
+        for s in slots:
+            snum = str(s.get("cue_number", "") or "").strip().upper()
+            if snum:
+                used_nums.add(snum)
+
+        def _next_card_num() -> str:
+            n = 1
+            while f"C{n}" in used_nums:
+                n += 1
+            val = f"C{n}"
+            used_nums.add(val)
+            return val
+
+        added = 0
+        auto_numbered = 0
+        no_space = 0
+
+        for cue in cues:
+            if not empty_cells:
+                no_space += 1
+                continue
+            num = str(getattr(cue, "number", "") or "").strip()
+            if not num:
+                num = _next_card_num()
+                cue.number = num
+                auto_numbered += 1
+            r, c = empty_cells.pop(0)
+            slots = [
+                s
+                for s in slots
+                if not (int(s.get("row", -1)) == r and int(s.get("col", -1)) == c)
+            ]
+            entry: dict[str, object] = {
+                "row": r,
+                "col": c,
+                "cue_number": num,
+                "label": "",
+            }
+            row_color = str(getattr(cue, "row_color", "") or "").strip()
+            if row_color:
+                entry["color"] = row_color
+            slots.append(entry)
+            added += 1
+
+        notes: list[str] = []
+        if auto_numbered:
+            notes.append(f"{auto_numbered} auto-numbered")
+        if no_space:
+            notes.append(f"{no_space} didn't fit (grid full)")
+
+        if added > 0:
+            self._show.cards_grid["slots"] = slots
+            self.modified.emit()
+            self.refresh_cards()
+            msg = f"Added {added} cue(s) to Cards."
+            if notes:
+                msg += f" ({', '.join(notes)})"
+            self.status_label.setStyleSheet("")
+            self.status_label.setText(msg)
+        elif notes:
+            self.status_label.setStyleSheet("color: #f28b82;")
+            self.status_label.setText(f"No cards added ({', '.join(notes)}).")
+        return added, notes
+
     def _update_button_display(self, btn: QPushButton, row: int, col: int) -> None:
         lbl = self._labels.get((row, col))
         slot = self._slot_map().get((row, col))
@@ -527,19 +625,15 @@ class CardsInspectorWidget(QWidget):
             return
         if not isinstance(self._show.cards_grid, dict):
             return
-        slots = list(self._show.cards_grid.get("slots", []))
-        for s in slots:
-            sr, sc = int(s.get("row", -1)), int(s.get("col", -1))
-            if (sr, sc) == (r1, c1):
-                s["row"], s["col"] = r2, c2
-            elif (sr, sc) == (r2, c2):
-                s["row"], s["col"] = r1, c1
-        self._show.cards_grid["slots"] = slots
+        slot_map = self._slot_map()
+        s1 = slot_map.get((r1, c1))
+        s2 = slot_map.get((r2, c2))
+        if s1 is not None:
+            s1["row"], s1["col"] = r2, c2
+        if s2 is not None:
+            s2["row"], s2["col"] = r1, c1
         self.modified.emit()
-        for key in ((r1, c1), (r2, c2)):
-            btn = self._buttons.get(key)
-            if btn is not None:
-                self._update_button_display(btn, key[0], key[1])
+        self.refresh_cards()
 
     def _on_card_clicked(self, row: int, col: int) -> None:
         slot = self._slot_map().get((row, col))
@@ -560,6 +654,28 @@ class CardsInspectorWidget(QWidget):
             self._on_trigger_cue(cue.id)
         self.status_label.setText(f"Triggered Q{cue.number} {cue.name}".strip())
 
+    def _on_clear_all_clicked(self) -> None:
+        if not self._show or not isinstance(self._show.cards_grid, dict):
+            return
+        if not self._show.cards_grid.get("slots"):
+            self.status_label.setStyleSheet("")
+            self.status_label.setText("No cards to clear.")
+            return
+        reply = QMessageBox.question(
+            self,
+            "Clear All Cards",
+            "Are you sure you want to remove all card assignments?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if reply != QMessageBox.Yes:
+            return
+        self._show.cards_grid["slots"] = []
+        self.modified.emit()
+        self.refresh_cards()
+        self.status_label.setStyleSheet("")
+        self.status_label.setText("Cleared all cards.")
+
     def _on_card_context_menu(self, btn: QPushButton, pos, row: int, col: int) -> None:
         menu = QMenu(btn)
         assign_action = menu.addAction("Assign Cue…")
@@ -569,7 +685,7 @@ class CardsInspectorWidget(QWidget):
             self._assign_card(row, col)
         elif chosen is clear_action:
             self._set_slot(row, col, "", "")
-            self._update_button_display(btn, row, col)
+            self.refresh_cards()
 
     def _assign_card(self, row: int, col: int) -> None:
         if not self._show:
@@ -585,6 +701,4 @@ class CardsInspectorWidget(QWidget):
         if dlg.exec() == QDialog.Accepted:
             num, label, color = dlg.result_values()
             self._set_slot(row, col, num, label, color)
-            btn = self._buttons.get((row, col))
-            if btn is not None:
-                self._update_button_display(btn, row, col)
+            self.refresh_cards()

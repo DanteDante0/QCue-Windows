@@ -13,18 +13,21 @@ QCue is a live show control application built with Python, PySide6, OpenGL, and 
 - **Audio Cues**: Waveform viewer, start/end trimming, pitch/speed control, looping & devamp slices, EQ/compressor/delay/filter DSP, and volume/pan automation.
 - **Video, Image & Text Cues**: Multi-point projection mapping (inline surface renaming, integrated output display & Fullscreen/Windowed mode, aspect-locked `16:9`/display-matched mesh canvas with zoom/pan, automatic Stage Output window for **Test Pattern**), **Cue** / **Transform** / **Filters** sub-tabs, global & per-cue color filters (B&W, Sepia, Invert, Colorize), per-cue bypass toggle, and vignette masking.
 - **Lighting & Art-Net DMX (40 Hz)**:
+  - Bundled library of **29 fixture profiles** (`fixtures/profiles.json`) covering mainstream LED pars, bars, bi-color panels, blinders, strobes, hazers, and moving heads (wash/spot/beam), plus custom profile creation/editing.
   - Clean empty patch on new shows with **`Load patch from show:`** import for fixtures, groups, and custom profiles; CSV/JSON patch export/import.
+  - Smart **auto-addressing** (finds the first free contiguous DMX block automatically on profile/universe changes, load, add, or remove), **batch fixture patching** (`×1`–`×64`), narrower universe/address fields, and `Enter` in **Fixture Label** triggers **`+ Add Fixture`**.
   - Fixture Groups with 1-click checkable membership and individual fixture selection.
-  - HSV color wheel with **21-slot (3×7) persistent favorite colors**, dimmer/RGBWAUV/extra channel sliders, and 16-bit pan/tilt 2D Stage Pad with editable moving head presets.
-  - **Record Cue** & **Update Cue** directly from the Lighting panel.
+  - HSV color wheel with **21-slot (3×7) persistent favorite colors**, dimmer/RGBWAUV/extra channel sliders.
+  - 16-bit pan/tilt **2D Stage Pad** with editable **`Pan`/`Tilt`** spinboxes (`0–65535`), persistent **`Home`** button (recalled on bootup for moving fixtures; right-click to recall or reset), **`Invert H (Pan)` / `Invert V (Tilt)`** toggles, and editable moving head presets.
+  - **Record Cue** & **Update Cue** directly from the Lighting panel (triggering a Light/Chase cue clears stale manual live overrides so cuelist transitions always play back cleanly).
 - **Chase Library & Effects**:
   - Persistent `ChasePreset` library saved with the show (`+ New`, `- Del`, `Target:` selector, and `Default` pin toggle).
   - Step builder with per-step channel editor, `0 ms`–`60000 ms` step duration, crossfade time, live **`▶ Preview Chase`** / **`■ Stop Chase`**, and quick **`+ Chase Step`** button.
 - **Fade Cues**: Adjust target parameters directly in the **`Audio`** or **`Video`** tabs; **`Stop Target When Fade Completes`** toggle lives in **`Basics`**.
-- **Cards Inspector Tab**: Customizable responsive card grid (up to **8×6**) with colors, auto-shrinking labels, smart reflow, Edit Mode drag-and-drop, and undo/redo.
+- **Cards Inspector Tab**: Customizable responsive card grid (up to **8×6**) with colors, auto-shrinking labels, smart reflow, Edit Mode drag-and-drop, right-click **`Add to Card` / `Add Selected to Card(s)`** from the cuelist (auto-filling empty slots and auto-numbering unnumbered cues as `C1`, `C2`, …), **`Clear All`** with confirmation, and undo/redo.
 - **OSC Inspector & Console Library**: Bundled offline library (`core/osc_profiles.json`) with **21 mainstream console & VJ presets**, wildcard matching, live dB/% argument slider, and discrete preset dropdown.
-- **Local-Network Web Remote**: Built-in browser remote (`http://<local-ip>:7777`) with GO/Pause/Stop controls, live timers, row coloring, collapsible Groups, Cards view, and debounced disconnect detection.
-- **Show Management & Safety**: Unified transport bar with `GO` / `STOP` safety countdown, batch editing in **Basics**, Saved Shows manager, unsaved-changes exit prompt, collapsible Group cues, Active/Running Cues sidebar, preflight checker, Show Lock, Audition mode, and smooth/hard Stop blackout (`Esc`).
+- **Local-Network Web Remote**: Built-in browser remote (`http://<local-ip>:7777`) with GO/Pause/Stop controls, live timers, row coloring, collapsible Groups (larger touch toggles), Cards view, a zoomable **Mapping** panel (`12%`–`800%` zoom, `[-3.0, 4.0]` vertex range, selected-dot glow, fine X/Y nudge & reset controls, and **Test Pattern** toggle), and debounced disconnect detection.
+- **Show Management & Safety**: Unified transport bar with `GO` / `STOP` safety countdown, batch editing in **Basics**, Saved Shows manager, combined **Exit QCue** dialog (unsaved changes + optional **Zero out all lights** with **Keep Pan/Tilt positions** toggle), collapsible Group cues, Active/Running Cues sidebar, preflight checker, Show Lock, Audition mode, and smooth/hard Stop blackout (`Esc`).
 
 ## Prerequisites
 

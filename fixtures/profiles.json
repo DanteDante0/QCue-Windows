@@ -15,50 +15,6 @@
       ]
     },
     {
-      "id": "rgbwauv_6ch",
-      "name": "RGBAWUV LED Par (6ch)",
-      "footprint": 6,
-      "virtual_dimmer": true,
-      "channels": [
-        {
-          "offset": 0,
-          "role": "red",
-          "label": "Red",
-          "default": 0
-        },
-        {
-          "offset": 1,
-          "role": "green",
-          "label": "Green",
-          "default": 0
-        },
-        {
-          "offset": 2,
-          "role": "blue",
-          "label": "Blue",
-          "default": 0
-        },
-        {
-          "offset": 3,
-          "role": "white",
-          "label": "White",
-          "default": 0
-        },
-        {
-          "offset": 4,
-          "role": "amber",
-          "label": "Amber",
-          "default": 0
-        },
-        {
-          "offset": 5,
-          "role": "uv",
-          "label": "UV",
-          "default": 0
-        }
-      ]
-    },
-    {
       "id": "mover_8ch",
       "name": "Basic Moving Head (8ch 16-bit)",
       "footprint": 8,
@@ -111,32 +67,6 @@
           "role": "blue",
           "label": "Blue",
           "default": 255
-        }
-      ]
-    },
-    {
-      "id": "rgb_par_3ch",
-      "name": "RGB LED Par (3ch)",
-      "footprint": 3,
-      "virtual_dimmer": true,
-      "channels": [
-        {
-          "offset": 0,
-          "role": "red",
-          "label": "Red",
-          "default": 0
-        },
-        {
-          "offset": 1,
-          "role": "green",
-          "label": "Green",
-          "default": 0
-        },
-        {
-          "offset": 2,
-          "role": "blue",
-          "label": "Blue",
-          "default": 0
         }
       ]
     },
@@ -209,10 +139,54 @@
       ]
     },
     {
+      "id": "rgbwauv_6ch",
+      "name": "RGBAWUV LED Par (6ch)",
+      "footprint": 6,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "amber",
+          "label": "Amber",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "uv",
+          "label": "UV",
+          "default": 0
+        }
+      ]
+    },
+    {
       "id": "test_rgb_reorder",
       "name": "Test RGB Reorder",
       "footprint": 3,
-      "virtual_dimmer": true,
+      "virtual_dimmer": false,
       "channels": [
         {
           "offset": 0,
@@ -230,6 +204,1494 @@
           "offset": 2,
           "role": "blue",
           "label": "Blue",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "rgb_par_3ch",
+      "name": "RGB LED Par (3ch)",
+      "footprint": 3,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "rgbw_4ch",
+      "name": "RGBW LED Par (4ch)",
+      "footprint": 4,
+      "virtual_dimmer": true,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "rgbw_8ch",
+      "name": "RGBW LED Par + Dimmer (8ch)",
+      "footprint": 8,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "strobe",
+          "label": "Strobe",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "color_macro",
+          "label": "Color Macro",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "auto_mode",
+          "label": "Auto Mode",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "dim_strobe_rgbw_6ch",
+      "name": "LED Par Dim/Strobe/RGBW (6ch)",
+      "footprint": 6,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "strobe",
+          "label": "Strobe",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "bicolor_2ch",
+      "name": "Bi-Color LED Panel (2ch)",
+      "footprint": 2,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "raw",
+          "label": "Color Temp",
+          "default": 128
+        }
+      ]
+    },
+    {
+      "id": "bicolor_3ch",
+      "name": "Bi-Color LED Panel (3ch)",
+      "footprint": 3,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "white",
+          "label": "Warm White",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "raw",
+          "label": "Cool White",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "led_bar_4z_12ch",
+      "name": "LED Bar 4-Zone RGB (12ch)",
+      "footprint": 12,
+      "virtual_dimmer": true,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "red",
+          "label": "Red 1",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "green",
+          "label": "Green 1",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "blue",
+          "label": "Blue 1",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "red",
+          "label": "Red 2",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "green",
+          "label": "Green 2",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "blue",
+          "label": "Blue 2",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "red",
+          "label": "Red 3",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "green",
+          "label": "Green 3",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "blue",
+          "label": "Blue 3",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "red",
+          "label": "Red 4",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "green",
+          "label": "Green 4",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "blue",
+          "label": "Blue 4",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "chauvet_slimpar_h_6ch",
+      "name": "Chauvet SlimPAR Pro H (6ch)",
+      "footprint": 6,
+      "virtual_dimmer": true,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "amber",
+          "label": "Amber",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "uv",
+          "label": "UV",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "chauvet_slimpar_h_12ch",
+      "name": "Chauvet SlimPAR Pro H (12ch)",
+      "footprint": 12,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "amber",
+          "label": "Amber",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "uv",
+          "label": "UV",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "strobe",
+          "label": "Strobe",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "color_macro",
+          "label": "Color Macro",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "auto_mode",
+          "label": "Auto Program",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "program_speed",
+          "label": "Program Speed",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "raw",
+          "label": "Dimmer Speed",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "adj_megapar_plus_5ch",
+      "name": "ADJ Mega Par Profile Plus (5ch)",
+      "footprint": 5,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "uv",
+          "label": "UV",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "adj_megapar_plus_9ch",
+      "name": "ADJ Mega Par Profile Plus (9ch)",
+      "footprint": 9,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "uv",
+          "label": "UV",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "color_macro",
+          "label": "Color Macro",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "strobe",
+          "label": "Strobe",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "auto_mode",
+          "label": "Auto Mode",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "raw",
+          "label": "Dimmer Curve",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "etc_s4_lustr_11ch",
+      "name": "ETC Source Four LED Lustr (11ch)",
+      "footprint": 11,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "dimmer",
+          "label": "Intensity",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "raw",
+          "label": "Lime",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "amber",
+          "label": "Amber",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "raw",
+          "label": "Cyan",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "raw",
+          "label": "Indigo",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "strobe",
+          "label": "Strobe",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "raw",
+          "label": "Fan Control",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "control_reset",
+          "label": "Control",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "blinder_2ch",
+      "name": "2-Cell Audience Blinder (2ch)",
+      "footprint": 2,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "dimmer",
+          "label": "Cell 1 Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "raw",
+          "label": "Cell 2 Dimmer",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "led_strobe_3ch",
+      "name": "LED Strobe / Blinder (3ch)",
+      "footprint": 3,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "strobe",
+          "label": "Strobe Rate",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "program_speed",
+          "label": "Duration / Mode",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "hazer_2ch",
+      "name": "Generic Hazer / Fog (2ch)",
+      "footprint": 2,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "raw",
+          "label": "Fan Speed",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "raw",
+          "label": "Haze Output",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "mini_mover_wash_9ch",
+      "name": "Mini Moving Head Wash (9ch)",
+      "footprint": 9,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "pan_coarse",
+          "label": "Pan",
+          "default": 128
+        },
+        {
+          "offset": 1,
+          "role": "tilt_coarse",
+          "label": "Tilt",
+          "default": 128
+        },
+        {
+          "offset": 2,
+          "role": "raw",
+          "label": "Pan/Tilt Speed",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "strobe",
+          "label": "Strobe",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "mover_wash_13ch",
+      "name": "Generic Moving Head Wash (13ch)",
+      "footprint": 13,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "pan_coarse",
+          "label": "Pan Coarse",
+          "default": 128
+        },
+        {
+          "offset": 1,
+          "role": "pan_fine",
+          "label": "Pan Fine",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "tilt_coarse",
+          "label": "Tilt Coarse",
+          "default": 128
+        },
+        {
+          "offset": 3,
+          "role": "tilt_fine",
+          "label": "Tilt Fine",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "raw",
+          "label": "Pan/Tilt Speed",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "strobe",
+          "label": "Strobe",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "color_macro",
+          "label": "Color Macro",
+          "default": 0
+        },
+        {
+          "offset": 12,
+          "role": "control_reset",
+          "label": "Reset / Auto",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "mini_mover_wash_14ch",
+      "name": "Shehds / Mini Wash (14ch)",
+      "footprint": 14,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "pan_coarse",
+          "label": "Pan Coarse",
+          "default": 128
+        },
+        {
+          "offset": 1,
+          "role": "pan_fine",
+          "label": "Pan Fine",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "tilt_coarse",
+          "label": "Tilt Coarse",
+          "default": 128
+        },
+        {
+          "offset": 3,
+          "role": "tilt_fine",
+          "label": "Tilt Fine",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "raw",
+          "label": "Pan/Tilt Speed",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "strobe",
+          "label": "Strobe",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "auto_mode",
+          "label": "Auto Mode",
+          "default": 0
+        },
+        {
+          "offset": 12,
+          "role": "sound_mode",
+          "label": "Sound Mode",
+          "default": 0
+        },
+        {
+          "offset": 13,
+          "role": "control_reset",
+          "label": "Reset",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "chauvet_rogue_r2x_wash_15ch",
+      "name": "Chauvet Rogue R2X Wash (15ch)",
+      "footprint": 15,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "pan_coarse",
+          "label": "Pan Coarse",
+          "default": 128
+        },
+        {
+          "offset": 1,
+          "role": "pan_fine",
+          "label": "Pan Fine",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "tilt_coarse",
+          "label": "Tilt Coarse",
+          "default": 128
+        },
+        {
+          "offset": 3,
+          "role": "tilt_fine",
+          "label": "Tilt Fine",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "raw",
+          "label": "Pan/Tilt Speed",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "shutter",
+          "label": "Shutter / Strobe",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "color_macro",
+          "label": "Color Temp",
+          "default": 0
+        },
+        {
+          "offset": 12,
+          "role": "color_macro",
+          "label": "Color Macro",
+          "default": 0
+        },
+        {
+          "offset": 13,
+          "role": "zoom",
+          "label": "Zoom",
+          "default": 0
+        },
+        {
+          "offset": 14,
+          "role": "control_reset",
+          "label": "Control",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "martin_mac_aura_14ch",
+      "name": "Martin MAC Aura XB (14ch)",
+      "footprint": 14,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "shutter",
+          "label": "Shutter / Strobe",
+          "default": 0
+        },
+        {
+          "offset": 1,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "zoom",
+          "label": "Zoom",
+          "default": 0
+        },
+        {
+          "offset": 3,
+          "role": "pan_coarse",
+          "label": "Pan Coarse",
+          "default": 128
+        },
+        {
+          "offset": 4,
+          "role": "pan_fine",
+          "label": "Pan Fine",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "tilt_coarse",
+          "label": "Tilt Coarse",
+          "default": 128
+        },
+        {
+          "offset": 6,
+          "role": "tilt_fine",
+          "label": "Tilt Fine",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "control_reset",
+          "label": "Fixture Control",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "color_macro",
+          "label": "Color Wheel",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "red",
+          "label": "Red",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "green",
+          "label": "Green",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "blue",
+          "label": "Blue",
+          "default": 0
+        },
+        {
+          "offset": 12,
+          "role": "white",
+          "label": "White",
+          "default": 0
+        },
+        {
+          "offset": 13,
+          "role": "raw",
+          "label": "CTO",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "chauvet_intimidator_260_14ch",
+      "name": "Chauvet Intimidator Spot 260 (14ch)",
+      "footprint": 14,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "pan_coarse",
+          "label": "Pan Coarse",
+          "default": 128
+        },
+        {
+          "offset": 1,
+          "role": "pan_fine",
+          "label": "Pan Fine",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "tilt_coarse",
+          "label": "Tilt Coarse",
+          "default": 128
+        },
+        {
+          "offset": 3,
+          "role": "tilt_fine",
+          "label": "Tilt Fine",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "raw",
+          "label": "Pan/Tilt Speed",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "color_macro",
+          "label": "Color Wheel",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "gobo",
+          "label": "Gobo Wheel",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "raw",
+          "label": "Gobo Rotation",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "prism",
+          "label": "Prism",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "focus",
+          "label": "Focus",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "shutter",
+          "label": "Shutter / Strobe",
+          "default": 0
+        },
+        {
+          "offset": 12,
+          "role": "auto_mode",
+          "label": "Auto Program",
+          "default": 0
+        },
+        {
+          "offset": 13,
+          "role": "control_reset",
+          "label": "Control / Reset",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "mover_spot_16ch",
+      "name": "Generic Moving Head Spot (16ch)",
+      "footprint": 16,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "pan_coarse",
+          "label": "Pan Coarse",
+          "default": 128
+        },
+        {
+          "offset": 1,
+          "role": "pan_fine",
+          "label": "Pan Fine",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "tilt_coarse",
+          "label": "Tilt Coarse",
+          "default": 128
+        },
+        {
+          "offset": 3,
+          "role": "tilt_fine",
+          "label": "Tilt Fine",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "raw",
+          "label": "Pan/Tilt Speed",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "shutter",
+          "label": "Shutter / Strobe",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "color_macro",
+          "label": "Color Wheel",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "gobo",
+          "label": "Gobo 1",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "raw",
+          "label": "Gobo Rotation",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "prism",
+          "label": "Prism",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "raw",
+          "label": "Prism Rotation",
+          "default": 0
+        },
+        {
+          "offset": 12,
+          "role": "focus",
+          "label": "Focus",
+          "default": 0
+        },
+        {
+          "offset": 13,
+          "role": "zoom",
+          "label": "Zoom",
+          "default": 0
+        },
+        {
+          "offset": 14,
+          "role": "auto_mode",
+          "label": "Auto / Macro",
+          "default": 0
+        },
+        {
+          "offset": 15,
+          "role": "control_reset",
+          "label": "Reset / Control",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "adj_focus_spot_4z_17ch",
+      "name": "ADJ Focus Spot 4Z (17ch)",
+      "footprint": 17,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "pan_coarse",
+          "label": "Pan Coarse",
+          "default": 128
+        },
+        {
+          "offset": 1,
+          "role": "pan_fine",
+          "label": "Pan Fine",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "tilt_coarse",
+          "label": "Tilt Coarse",
+          "default": 128
+        },
+        {
+          "offset": 3,
+          "role": "tilt_fine",
+          "label": "Tilt Fine",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "color_macro",
+          "label": "Color Wheel",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "gobo",
+          "label": "Gobo Wheel 1",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "raw",
+          "label": "Gobo 1 Rotation",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "gobo",
+          "label": "Gobo Wheel 2",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "prism",
+          "label": "Prism",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "raw",
+          "label": "Prism Rotation",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "zoom",
+          "label": "Zoom",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "focus",
+          "label": "Focus",
+          "default": 0
+        },
+        {
+          "offset": 12,
+          "role": "shutter",
+          "label": "Shutter / Strobe",
+          "default": 0
+        },
+        {
+          "offset": 13,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 14,
+          "role": "raw",
+          "label": "Dimmer Fine",
+          "default": 0
+        },
+        {
+          "offset": 15,
+          "role": "raw",
+          "label": "Pan/Tilt Speed",
+          "default": 0
+        },
+        {
+          "offset": 16,
+          "role": "control_reset",
+          "label": "Control / Reset",
+          "default": 0
+        }
+      ]
+    },
+    {
+      "id": "generic_beam_16ch",
+      "name": "Generic Beam Moving Head (16ch)",
+      "footprint": 16,
+      "virtual_dimmer": false,
+      "channels": [
+        {
+          "offset": 0,
+          "role": "pan_coarse",
+          "label": "Pan Coarse",
+          "default": 128
+        },
+        {
+          "offset": 1,
+          "role": "pan_fine",
+          "label": "Pan Fine",
+          "default": 0
+        },
+        {
+          "offset": 2,
+          "role": "tilt_coarse",
+          "label": "Tilt Coarse",
+          "default": 128
+        },
+        {
+          "offset": 3,
+          "role": "tilt_fine",
+          "label": "Tilt Fine",
+          "default": 0
+        },
+        {
+          "offset": 4,
+          "role": "raw",
+          "label": "Pan/Tilt Speed",
+          "default": 0
+        },
+        {
+          "offset": 5,
+          "role": "dimmer",
+          "label": "Dimmer",
+          "default": 0
+        },
+        {
+          "offset": 6,
+          "role": "shutter",
+          "label": "Shutter / Strobe",
+          "default": 0
+        },
+        {
+          "offset": 7,
+          "role": "color_macro",
+          "label": "Color Wheel",
+          "default": 0
+        },
+        {
+          "offset": 8,
+          "role": "gobo",
+          "label": "Gobo Wheel",
+          "default": 0
+        },
+        {
+          "offset": 9,
+          "role": "prism",
+          "label": "Prism",
+          "default": 0
+        },
+        {
+          "offset": 10,
+          "role": "raw",
+          "label": "Prism Rotation",
+          "default": 0
+        },
+        {
+          "offset": 11,
+          "role": "raw",
+          "label": "Frost",
+          "default": 0
+        },
+        {
+          "offset": 12,
+          "role": "focus",
+          "label": "Focus",
+          "default": 0
+        },
+        {
+          "offset": 13,
+          "role": "raw",
+          "label": "Beam Macro",
+          "default": 0
+        },
+        {
+          "offset": 14,
+          "role": "auto_mode",
+          "label": "Auto Mode",
+          "default": 0
+        },
+        {
+          "offset": 15,
+          "role": "control_reset",
+          "label": "Reset / Lamp",
           "default": 0
         }
       ]
