@@ -839,24 +839,10 @@ class LightInspectorWidget(QWidget):
         wheel_col.addLayout(fav_col)
 
         fade_form = QFormLayout()
-        curve_row = QHBoxLayout()
-        curve_row.setSpacing(4)
         self.curve_combo = QComboBox()
         self.curve_combo.addItems(["linear", "s_curve"])
-        self.match_color_btn = QPushButton("Match Color")
-        self.match_color_btn.setCheckable(True)
-        self.match_color_btn.setChecked(True)
-        self.match_color_btn.setToolTip(
-            "When enabled, newly recorded Light Cues inherit the currently shown color wheel color as their cue row color"
-        )
-        self.match_color_btn.setFixedHeight(24)
-        curve_row.addWidget(self.curve_combo, 1)
-        curve_row.addWidget(self.match_color_btn)
-        fade_form.addRow("Curve:", curve_row)
+        fade_form.addRow("Curve:", self.curve_combo)
         wheel_col.addLayout(fade_form)
-        self.last_recorded_row_color: str | None = None
-        self.match_color_btn.toggled.connect(lambda _c: self._update_match_color_button())
-        self._update_match_color_button()
 
         self.record_name_edit = QLineEdit()
         self.record_name_edit.setPlaceholderText("Optional cue name...")
@@ -871,6 +857,17 @@ class LightInspectorWidget(QWidget):
             "QPushButton:hover { background-color: #DC2626; border-color: #FF6961; }"
             "QPushButton:pressed { background-color: #991B1B; }"
         )
+        self.match_color_btn = QPushButton("Match\nColor")
+        self.match_color_btn.setCheckable(True)
+        self.match_color_btn.setChecked(True)
+        self.match_color_btn.setFixedWidth(54)
+        self.match_color_btn.setToolTip(
+            "When enabled, newly recorded Light Cues inherit the currently shown color wheel color as their cue row color"
+        )
+        self.last_recorded_row_color: str | None = None
+        self.match_color_btn.toggled.connect(lambda _c: self._update_match_color_button())
+        self._update_match_color_button()
+
         self.update_cue_btn = QPushButton("Update Cue")
         self.update_cue_btn.setEnabled(False)
         self.update_cue_btn.setToolTip("Commit modified parameters to the currently selected Light Cue")
@@ -885,7 +882,12 @@ class LightInspectorWidget(QWidget):
         self.add_chase_step_btn.setToolTip("Add current active look as a step to the targeted Chase")
         rec_row.addWidget(self.add_chase_step_btn)
         wheel_col.addLayout(rec_row)
-        wheel_col.addWidget(self.record_cue_btn)
+
+        rec_action_row = QHBoxLayout()
+        rec_action_row.setSpacing(4)
+        rec_action_row.addWidget(self.record_cue_btn, 1)
+        rec_action_row.addWidget(self.match_color_btn)
+        wheel_col.addLayout(rec_action_row)
         mid_layout.addLayout(wheel_col)
 
         sliders_scroll = QScrollArea()
