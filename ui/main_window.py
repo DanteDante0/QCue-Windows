@@ -4034,6 +4034,9 @@ class ShowCueMainWindow(QMainWindow):
             duration_ms=int(fade_ms),
             fixture_states=copy.deepcopy(fixture_states),
         )
+        matched_color = getattr(self.light_inspector, "last_recorded_row_color", None)
+        if matched_color:
+            cue.row_color = matched_color
         st = self.engine.show.settings
         cue.follow_mode = st.default_follow_by_type.get("light", st.default_follow_mode)
         sel = self._selected_cue()

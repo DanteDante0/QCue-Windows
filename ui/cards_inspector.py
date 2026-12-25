@@ -164,6 +164,8 @@ class _AssignCardDialog(QDialog):
         self.setWindowTitle("Assign Card to Cue")
         self.setMinimumWidth(320)
         self._color = current_color.strip()
+        self._user_picked_color = bool(self._color)
+        self._cue_row_colors: dict[str, str] = {}
 
         layout = QVBoxLayout(self)
         form = QFormLayout()
@@ -180,6 +182,9 @@ class _AssignCardDialog(QDialog):
                 continue
             display = f"Q{num} — {cue.name}" if cue.name else f"Q{num}"
             self.cue_combo.addItem(display, num)
+            rc = str(getattr(cue, "row_color", "") or "").strip()
+            if rc:
+                self._cue_row_colors[num] = rc
 
         if current_number:
             idx = self.cue_combo.findData(current_number)
@@ -187,6 +192,10 @@ class _AssignCardDialog(QDialog):
                 self.cue_combo.setCurrentIndex(idx)
             else:
                 self.cue_combo.setEditText(current_number)
+            if not self._color and current_number in self._cue_row_colors:
+                self._color = self._cue_row_colors[current_number]
+
+        self.cue_combo.currentIndexChanged.connect(self._on_cue_changed)
 
         cue_hint = QLabel("Select a cue from the list or type a cue number directly.")
         cue_hint.setStyleSheet("color: #9aa0a6; font-size: 11px;")
@@ -219,15 +228,24 @@ class _AssignCardDialog(QDialog):
 
         self._cleared = False
 
+    def _on_cue_changed(self, _index: int) -> None:
+        if self._user_picked_color:
+            return
+        num = str(self.cue_combo.currentData() or self.cue_combo.currentText() or "").strip()
+        self._color = self._cue_row_colors.get(num, "")
+        self._update_color_preview()
+
     def _pick_color(self) -> None:
         initial = QColor(self._color) if self._color else QColor("#2c3545")
         chosen = QColorDialog.getColor(initial, self, "Choose Card Color")
         if chosen.isValid():
             self._color = chosen.name()
+            self._user_picked_color = True
             self._update_color_preview()
 
     def _reset_color(self) -> None:
         self._color = ""
+        self._user_picked_color = False
         self._update_color_preview()
 
     def _update_color_preview(self) -> None:
@@ -700,5 +718,9 @@ class CardsInspectorWidget(QWidget):
         )
         if dlg.exec() == QDialog.Accepted:
             num, label, color = dlg.result_values()
+            if num and not color:
+                linked = self._find_cue_by_number(num)
+                if linked is not None:
+                    color = str(getattr(linked, "row_color", "") or "").strip()
             self._set_slot(row, col, num, label, color)
             self.refresh_cards()
