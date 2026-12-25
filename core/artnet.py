@@ -187,6 +187,7 @@ class ArtNetEngine:
         self._active_chases: dict[str, _ActiveChaseCue] = {}
         self._ltp_order_counter = 0
         self._live_overrides: dict[str, dict[str, Any]] = {}
+        self._followspot_overrides: dict[str, dict[str, Any]] = {}
         self._locate_channels: set[int] = set()
         self._home_pan_16bit: int | None = None
         self._home_tilt_16bit: int | None = None
@@ -349,6 +350,87 @@ class ArtNetEngine:
         with self._lock:
             self._live_overrides.clear()
 
+    def set_followspot_override(self, channel_num: int, state: dict[str, Any] | None) -> None:
+        """Apply selective followspot overrides that persist across LightCue changes."""
+        with self._lock:
+            key = str(channel_num)
+            if not state:
+                self._followspot_overrides.pop(key, None)
+            else:
+                self._followspot_overrides[key] = dict(state)
+
+    def get_followspot_override(self, channel_num: int) -> dict[str, Any]:
+        """Return active followspot override dict for channel_num, if any."""
+        with self._lock:
+            return dict(self._followspot_overrides.get(str(channel_num), {}))
+
+    def clear_followspot_overrides(self) -> None:
+        """Clear all followspot channel overrides."""
+        with self._lock:
+            self._followspot_overrides.clear()
+
+    def has_active_followspots(self) -> bool:
+        """Return True if any fixture currently has live followspot overrides."""
+        with self._lock:
+            return bool(self._followspot_overrides)
+
+    def get_fixture_current_pan_tilt(self, channel_num: int) -> tuple[int, int]:
+        """Read current live 16-bit Pan/Tilt from the universe buffer (or Home default)."""
+        with self._lock:
+            default_pan = 32768 if self._home_pan_16bit is None else int(self._home_pan_16bit)
+            default_tilt = 16384 if self._home_tilt_16bit is None else int(self._home_tilt_16bit)
+            if self._show is None:
+                return default_pan, default_tilt
+            fx = next((f for f in self._show.patch if f.channel_num == channel_num), None)
+            if fx is None:
+                return default_pan, default_tilt
+            profile = self._profiles.get(fx.profile_id)
+            if not profile:
+                return default_pan, default_tilt
+            buf = self._universes.get(max(0, int(fx.universe)))
+            if buf is None:
+                return default_pan, default_tilt
+            base = max(0, int(fx.dmx_address) - 1)
+            pc = pf = tc = tf = None
+            for ch in profile.get("channels", []):
+                role = str(ch.get("role", "raw"))
+                idx = base + int(ch.get("offset", 0))
+                if not (0 <= idx < 512):
+                    continue
+                if role == "pan_coarse":
+                    pc = buf[idx]
+                elif role == "pan_fine":
+                    pf = buf[idx]
+                elif role == "tilt_coarse":
+                    tc = buf[idx]
+                elif role == "tilt_fine":
+                    tf = buf[idx]
+            pan = ((pc << 8) | (pf or 0)) if pc is not None else default_pan
+            tilt = ((tc << 8) | (tf or 0)) if tc is not None else default_tilt
+            return max(0, min(65535, pan)), max(0, min(65535, tilt))
+
+    def get_fixture_current_role_value(self, channel_num: int, role: str, default: int = 0) -> int:
+        """Read current 8-bit value for a fixture channel role from the universe buffer."""
+        with self._lock:
+            if self._show is None:
+                return default
+            fx = next((f for f in self._show.patch if f.channel_num == channel_num), None)
+            if fx is None:
+                return default
+            profile = self._profiles.get(fx.profile_id)
+            if not profile:
+                return default
+            buf = self._universes.get(max(0, int(fx.universe)))
+            if buf is None:
+                return default
+            base = max(0, int(fx.dmx_address) - 1)
+            for ch in profile.get("channels", []):
+                if str(ch.get("role", "")) == role:
+                    idx = base + int(ch.get("offset", 0))
+                    if 0 <= idx < 512:
+                        return int(buf[idx])
+            return default
+
     def _pan_tilt_channel_keys(self) -> set[tuple[int, int]]:
         keys: set[tuple[int, int]] = set()
         if self._show is None:
@@ -386,6 +468,7 @@ class ArtNetEngine:
             self._active_cues.clear()
             self._active_chases.clear()
             self._live_overrides.clear()
+            self._followspot_overrides.clear()
             self._locate_channels.clear()
             for uni, buf in self._universes.items():
                 for idx in range(512):
@@ -714,6 +797,16 @@ class ArtNetEngine:
 
                 if ch_key in self._live_overrides and self._live_overrides[ch_key].get("dimmer") is not None:
                     htp_dimmer = max(htp_dimmer, max(0, min(255, int(self._live_overrides[ch_key]["dimmer"]))))
+                    has_dimmer_value = True
+
+                if ch_key in self._followspot_overrides:
+                    fov = self._followspot_overrides[ch_key]
+                    if fov.get("dimmer_force") is not None:
+                        htp_dimmer = max(0, min(255, int(fov["dimmer_force"])))
+                        has_dimmer_value = True
+                    elif fov.get("dimmer") is not None:
+                        htp_dimmer = max(htp_dimmer, max(0, min(255, int(fov["dimmer"]))))
+                        has_dimmer_value = True
 
                 if fixture.channel_num in self._locate_channels:
                     htp_dimmer = 255
@@ -769,6 +862,11 @@ class ArtNetEngine:
                         if ov is not None:
                             ltp_val = ov
 
+                    if ch_key in self._followspot_overrides:
+                        fov_v = self._extract_target_role_value(self._followspot_overrides[ch_key], role, offset)
+                        if fov_v is not None:
+                            ltp_val = fov_v
+
                     if fixture.channel_num in self._locate_channels:
                         if role in COLOR_ROLES:
                             ltp_val = 255 if role in ("red", "green", "blue", "white") else 0
@@ -780,7 +878,11 @@ class ArtNetEngine:
                     final_v = default_val if ltp_val is None else ltp_val
                     if is_virtual_dimmer and role in COLOR_ROLES:
                         # Virtual dimmer scales color channels when fixture lacks hardware dimmer
-                        dim_scale = (htp_dimmer / 255.0) if has_dimmer_value or ch_key in self._live_overrides else 0.0
+                        dim_scale = (
+                            (htp_dimmer / 255.0)
+                            if has_dimmer_value or ch_key in self._live_overrides or ch_key in self._followspot_overrides
+                            else 0.0
+                        )
                         final_v = int(round(final_v * dim_scale * master_dimmer))
 
                     buf[idx] = max(0, min(255, final_v))

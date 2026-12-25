@@ -60,6 +60,9 @@ pyinstaller ^
     --hidden-import sounddevice ^
     --hidden-import pythonosc ^
     --hidden-import mido ^
+    --hidden-import pygame ^
+    --hidden-import core.joystick_engine ^
+    --hidden-import core.joystick_profiles ^
     --hidden-import OpenGL ^
     --exclude-module PySide6.QtWebEngineCore ^
     --exclude-module PySide6.QtWebEngineWidgets ^

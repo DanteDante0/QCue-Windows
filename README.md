@@ -7,7 +7,7 @@ QCue is a live show control application built with Python, PySide6, OpenGL, and 
 ### Desktop App
 ![QCue Desktop App](screenshots/qcue-desktop.jpg)
 
-### Web Remote (Cue List, Cards & Mapping)
+### Web Remote (Transport, Cue List, Cards, Mapping & Joystick)
 ![QCue Web Remote](screenshots/qcue-web-remote.png)
 
 ## Windows Native Architecture
@@ -27,15 +27,21 @@ QCue is a live show control application built with Python, PySide6, OpenGL, and 
   - Fixture Groups with 1-click checkable membership and individual fixture selection.
   - HSV color wheel with **21-slot (3×7) persistent favorite colors**, dimmer/RGBWAUV/extra channel sliders.
   - 16-bit pan/tilt **2D Stage Pad** with editable **`Pan`/`Tilt`** spinboxes (`0–65535`), persistent **`Home`** button (recalled on bootup for moving fixtures; right-click to recall or reset), **`Invert H (Pan)` / `Invert V (Tilt)`** toggles, and editable moving head presets.
-  - **Record Cue** & **Update Cue** directly from the Lighting panel (triggering a Light/Chase cue clears stale manual live overrides so cuelist transitions always play back cleanly).
+  - **Record Cue** & **Update Cue** directly from the Lighting panel (triggering a Light/Chase cue clears stale manual live overrides so cuelist transitions always play back cleanly), plus the wrapped **`Match Color`** toggle next to **`● Record Cue`** (ON by default — mirrors the color wheel onto recorded Light Cues' cuelist row color, and Cards automatically inherit their linked cue's `row_color`).
+  - Searchable fixture profile picker with **`── Recently Used ──`** sorting and **`Save as New Profile`** inside the Profile Editor.
+- **Followspot / Joystick Control (`core/joystick_engine.py`, `ui/joystick_panel.py`)**:
+  - Multi-controller USB/Bluetooth gamepad support via `pygame-ce` (SDL2) with 40 Hz eased kinematics, relative/absolute XY control, deadzone/curve/smoothing, Fine (`0.25x`) & Boost (`2x`) speed modifiers, Park, Home, and momentary/toggle **Hot Strobe** with automatic restore.
+  - Per-cue **`Joystick`** arm toggle (plus delayed disarm on off-cue fades) vs. sticky **Manual Override** lock, with live status pill in the status bar (`● Spot Armed (Cue)` / `● OVERRIDE: ...`).
+  - Built-in profiles (`fixtures/joystick_profiles.json` — Xbox, DualSense, Minimal Spot) where **only Override is premapped**; all other buttons and newly added/learned rows default to **`— None —`**.
+  - Click any DMX slider label to extract its parameter/value into Joystick Mapping, with **Value / Slider** mode and timed **Trigger / Hold** fade durations (`0.00`–`30.00 s`).
 - **Chase Library & Effects**:
   - Persistent `ChasePreset` library saved with the show (`+ New`, `- Del`, `Target:` selector, and `Default` pin toggle).
   - Step builder with per-step channel editor, `0 ms`–`60000 ms` step duration, crossfade time, live **`▶ Preview Chase`** / **`■ Stop Chase`**, and quick **`+ Chase Step`** button.
 - **Fade Cues**: Adjust target parameters directly in the **`Audio`** or **`Video`** tabs; **`Stop Target When Fade Completes`** toggle lives in **`Basics`**.
 - **Cards Inspector Tab**: Customizable responsive card grid (up to **8×6**) with colors, auto-shrinking labels, smart reflow, Edit Mode drag-and-drop, right-click **`Add to Card` / `Add Selected to Card(s)`** from the cuelist (auto-filling empty slots and auto-numbering unnumbered cues as `C1`, `C2`, …), **`Clear All`** with confirmation, and undo/redo.
 - **OSC Inspector & Console Library**: Bundled offline library (`core/osc_profiles.json`) with **21 mainstream console & VJ presets**, wildcard matching, live dB/% argument slider, and discrete preset dropdown.
-- **Local-Network Web Remote**: Built-in browser remote (`http://<local-ip>:7777`) with GO/Pause/Stop controls, live timers, row coloring, collapsible Groups (larger touch toggles), **drag-to-reorder panels (`⋮⋮` handles) with app-side `QSettings` persistence** (order & expanded/collapsed state remembered across restarts), Cards view, a zoomable **Mapping** panel (`12%`–`800%` zoom, `[-3.0, 4.0]` vertex range, selected-dot glow, fine X/Y nudge & reset controls, and **Test Pattern** toggle), and debounced disconnect detection.
-- **Show Management & Safety**: Unified transport bar with `GO` / `STOP` safety countdown, batch editing in **Basics**, Saved Shows manager, combined **Exit QCue** dialog (unsaved changes + optional **Zero out all lights** with **Keep Pan/Tilt positions** toggle), collapsible Group cues, Active/Running Cues sidebar, preflight checker, Show Lock, Audition mode, and smooth/hard Stop blackout (`Esc`).
+- **Local-Network Web Remote**: Built-in browser remote (`http://<local-ip>:7777`) with collapsible/draggable **Transport** (GO/Pause/Stop), **Cue List** (live timers, row coloring, collapsible Groups with larger touch toggles), **Cards**, zoomable **Mapping** (`12%`–`800%` zoom, `[-3.0, 4.0]` vertex range, selected-dot glow, fine X/Y nudge/reset, **Test Pattern** toggle), and **Followspot / Joystick** (touch XY pad, HTML5 Gamepad API, Override, Hot Strobe, Fine/Fast/Park, Dimmer, Zoom, Color & Gobo chips) panels — **drag-to-reorder panels (`⋮⋮` handles) and collapsed/expanded states persisted via `QSettings`**, plus debounced disconnect detection.
+- **Show Management & Safety**: Unified transport bar with `GO` / `STOP` safety countdown, fixed-width Art-Net packet & Spacebar status indicators (`TEXT INPUT` with Esc tooltip), `Save | Cancel` Show Settings dialog with properly wired defaults (Light fade/duration, Audio gain/fade-in/fade-out, per-type Follow including `chase`, and dropped media defaults), batch editing in **Basics**, Saved Shows manager, combined **Exit QCue** dialog (unsaved changes + optional **Zero out all lights** with **Keep Pan/Tilt positions** toggle), collapsible Group cues, Active/Running Cues sidebar, preflight checker, Show Lock, Audition mode, and smooth/hard Stop blackout (`Esc`).
 
 ## Prerequisites
 
@@ -56,7 +62,7 @@ QCue is a live show control application built with Python, PySide6, OpenGL, and 
 2. Double-click **`Start QCue Windows.bat`**.
    On first run it automatically invokes `scripts\setup_win.bat`, which:
    - Finds Python via `py -3` (avoiding the Microsoft Store `python` stub)
-   - Creates `.venv` and installs `requirements.txt` (including `PySide6`, `PyOpenGL`, `numpy`, `sounddevice`, `python-osc`, `mido`)
+   - Creates `.venv` and installs `requirements.txt` (including `PySide6`, `PyOpenGL`, `numpy`, `sounddevice`, `python-osc`, `mido`, `pygame-ce`)
    - Checks for `ffmpeg` on `PATH`
    - Launches QCue
 
@@ -100,10 +106,10 @@ dist\QCue\QCue.exe
 ## Project Structure
 
 - `main.py` — Application entry point
-- `core/` — Show data model (`show_model.py`), Cue Engine (`engine.py`), Art-Net DMX engine (`artnet.py`), OSC/MIDI, OSC console library (`osc_profiles.json`), Web Remote (`web_remote.py`), preflight checker (`preflight.py`)
+- `core/` — Show data model (`show_model.py`), Cue Engine (`engine.py`), Art-Net DMX engine (`artnet.py`), Joystick/Followspot engine & profiles (`joystick_engine.py`, `joystick_profiles.py`), OSC/MIDI, OSC console library (`osc_profiles.json`), Web Remote (`web_remote.py`), preflight checker (`preflight.py`)
 - `media/` — Native Windows WASAPI audio backend (`win_audio_backend.py`), audio engine (`audio_engine.py`), Qt Multimedia/OpenGL video stage & mapping (`video_gl.py`), transcoder (`transcoder.py`), waveform generator (`waveform.py`)
-- `ui/` — Main booth window (`main_window.py`), Lighting & Chase inspector (`light_inspector.py`), Audio inspector (`waveform_widget.py`), Video/Surface editor (`surface_editor.py`), Cue table, Group inspector, theme
-- `fixtures/` — Built-in and custom DMX fixture profiles (`profiles.json`)
+- `ui/` — Main booth window (`main_window.py`), Lighting & Chase inspector (`light_inspector.py`), Joystick/Followspot tab (`joystick_panel.py`), Audio inspector (`waveform_widget.py`), Video/Surface editor (`surface_editor.py`), Cue table, Group inspector, theme
+- `fixtures/` — Built-in and custom DMX fixture profiles (`profiles.json`) and Joystick profiles (`joystick_profiles.json`)
 - `tests/` — Unit test suite
 
 ## Running Tests

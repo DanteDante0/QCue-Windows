@@ -89,9 +89,7 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     display: grid;
     grid-template-columns: 1.4fr 1fr 1fr;
     gap: 8px;
-    padding: 10px 12px;
-    background: var(--panel);
-    border-bottom: 1px solid var(--border);
+    padding: 0;
   }
   .btn {
     border: none;
@@ -480,6 +478,156 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 12px;
   }
+  .joy-wrap {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .joy-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .joy-select {
+    background: #14171c;
+    color: var(--text);
+    border: 1px solid #3c4656;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .joy-pill {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    background: #252b35;
+    color: #9ba5b4;
+    border: 1px solid #364050;
+  }
+  .joy-pill.armed { background: #1E5631; color: #D7F5DF; border-color: #50C878; }
+  .joy-pill.override { background: #D97706; color: #111111; border-color: #FBBF24; }
+  .joy-main {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: flex-start;
+  }
+  .joy-pad-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .joy-pad {
+    position: relative;
+    width: 220px;
+    height: 220px;
+    border-radius: 50%;
+    background: radial-gradient(circle at center, #1b222c 0%, #11151b 100%);
+    border: 2px solid #3b4656;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.55);
+  }
+  .joy-pad.abs { border-radius: 12px; }
+  .joy-pad.override-glow { border-color: #F59E0B; }
+  .joy-pad.armed-glow { border-color: #50C878; }
+  .joy-cross-h, .joy-cross-v {
+    position: absolute;
+    background: rgba(255, 255, 255, 0.08);
+    pointer-events: none;
+  }
+  .joy-cross-h { left: 8px; right: 8px; top: 50%; height: 1px; }
+  .joy-cross-v { top: 8px; bottom: 8px; left: 50%; width: 1px; }
+  .joy-puck {
+    position: absolute;
+    width: 54px;
+    height: 54px;
+    margin-left: -27px;
+    margin-top: -27px;
+    left: 50%;
+    top: 50%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #73a2ff, #365fb3);
+    border: 2px solid #dce8ff;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+  }
+  .joy-controls-col {
+    flex: 1 1 260px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .joy-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .joy-btn {
+    flex: 1 1 90px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #3c4656;
+    background: #252c37;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .joy-btn.active { background: #1E5631; border-color: #50C878; color: #e9fff0; }
+  .joy-btn.override-on { background: #D97706; border-color: #FBBF24; color: #111111; }
+  .joy-btn.strobe-btn {
+    background: #5c1919;
+    border-color: #b83232;
+    touch-action: none;
+  }
+  .joy-btn.strobe-btn.active {
+    background: #ff3b30;
+    border-color: #ffffff;
+    color: #ffffff;
+  }
+  .joy-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .joy-chip {
+    padding: 7px 10px;
+    border-radius: 6px;
+    border: 1px solid #3c4656;
+    background: #1b2029;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .joy-chip.active { border-width: 2px; border-color: #50C878; }
+  .joy-dim-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .joy-dim-row input[type="range"] {
+    flex: 1;
+    height: 32px;
+    accent-color: #50C878;
+  }
 </style>
 </head>
 <body>
@@ -497,13 +645,25 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     <div id="statusDot" class="status-dot" title="Connected"></div>
   </header>
 
-  <div class="transport">
-    <button class="btn btn-go" id="goBtn">GO [Space]</button>
-    <button class="btn btn-pause" id="pauseBtn">Pause [P]</button>
-    <button class="btn btn-stop" id="stopBtn">Stop [Esc]</button>
-  </div>
-
   <main id="panelContainer">
+    <!-- Transport (GO / Pause / Stop) -->
+    <section class="section" data-panel="transport">
+      <div class="section-header" id="transportToggle">
+        <span class="section-header-left">
+          <span class="panel-drag" data-drag-panel="transport" title="Drag to reorder panel" aria-label="Reorder Transport panel">⋮⋮</span>
+          <span>Transport</span>
+        </span>
+        <span class="section-arrow" id="transportArrow">▾</span>
+      </div>
+      <div class="section-body" id="transportBody">
+        <div class="transport">
+          <button class="btn btn-go" id="goBtn">GO [Space]</button>
+          <button class="btn btn-pause" id="pauseBtn">Pause [P]</button>
+          <button class="btn btn-stop" id="stopBtn">Stop [Esc]</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Cue List (default open) -->
     <section class="section" data-panel="cues">
       <div class="section-header" id="cueToggle">
@@ -531,6 +691,68 @@ _INDEX_HTML = r"""<!DOCTYPE html>
       </div>
       <div class="section-body hidden" id="cardsBody">
         <div id="cardsGrid" class="cards-grid"></div>
+      </div>
+    </section>
+
+    <!-- Followspot / Joystick (touch + HTML5 Gamepad) -->
+    <section class="section" data-panel="joystick">
+      <div class="section-header collapsed" id="joyToggle">
+        <span class="section-header-left">
+          <span class="panel-drag" data-drag-panel="joystick" title="Drag to reorder panel" aria-label="Reorder Followspot Joystick panel">⋮⋮</span>
+          <span>Followspot / Joystick</span>
+        </span>
+        <span class="section-arrow" id="joyArrow">▸</span>
+      </div>
+      <div class="section-body hidden" id="joyBody">
+        <div class="joy-wrap">
+          <div class="joy-top">
+            <select id="joySlotSelect" class="joy-select"></select>
+            <span id="joyStatusPill" class="joy-pill">DISARMED</span>
+            <span id="joySourceBadge" class="joy-pill">Touch Pad</span>
+            <button id="joyOverrideBtn" class="joy-btn" style="flex:0 0 auto;min-height:34px;padding:6px 12px;">OVERRIDE</button>
+          </div>
+          <div id="joyEmptyMsg" class="empty-msg" style="display:none;">No Followspot slots configured. Add a slot in Lighting → Joystick.</div>
+          <div id="joyMain" class="joy-main">
+            <div class="joy-pad-col">
+              <div id="joyPad" class="joy-pad">
+                <div class="joy-cross-h"></div>
+                <div class="joy-cross-v"></div>
+                <div id="joyPuck" class="joy-puck"></div>
+              </div>
+              <div class="joy-btn-row" style="width:220px;">
+                <button id="joyModeBtn" class="joy-btn" style="min-height:34px;font-size:12px;">Mode: Relative</button>
+                <button id="joyHomeBtn" class="joy-btn" style="min-height:34px;font-size:12px;">Home</button>
+              </div>
+              <div id="joyPosLbl" style="font-size:11px;color:var(--muted);font-family:monospace;">Pan 32768 / Tilt 16384</div>
+            </div>
+            <div class="joy-controls-col">
+              <div class="joy-btn-row">
+                <button id="joyStrobeBtn" class="joy-btn strobe-btn">HOLD STROBE</button>
+                <button id="joyFineBtn" class="joy-btn">Fine 0.25x</button>
+                <button id="joyFastBtn" class="joy-btn">Fast 2x</button>
+                <button id="joyParkBtn" class="joy-btn">Park</button>
+              </div>
+              <div class="joy-dim-row">
+                <span>Spot Dim:</span>
+                <input id="joyDimSlider" type="range" min="0" max="255" value="255">
+                <span id="joyDimVal" style="width:36px;text-align:right;color:var(--text);">Cue</span>
+                <button id="joyDimRelBtn" class="joy-chip">Cue</button>
+              </div>
+              <div class="joy-btn-row">
+                <button id="joyZoomOutBtn" class="joy-btn" style="min-height:38px;">Zoom -</button>
+                <button id="joyZoomInBtn" class="joy-btn" style="min-height:38px;">Zoom +</button>
+                <button id="joyColorPrevBtn" class="joy-btn" style="min-height:38px;">◀ Color</button>
+                <button id="joyColorNextBtn" class="joy-btn" style="min-height:38px;">Color ▶</button>
+              </div>
+              <div id="joyColorChips" class="joy-chips"></div>
+              <div class="joy-btn-row">
+                <button id="joyGoboPrevBtn" class="joy-btn" style="min-height:38px;">◀ Gobo</button>
+                <button id="joyGoboNextBtn" class="joy-btn" style="min-height:38px;">Gobo ▶</button>
+              </div>
+              <div id="joyGoboChips" class="joy-chips"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -629,14 +851,16 @@ function recordFailure(reason, forceImmediate = false) {
 }
 
 const PANEL_META = {
+  transport: { header: 'transportToggle', body: 'transportBody', arrow: 'transportArrow' },
   cues: { header: 'cueToggle', body: 'cueBody', arrow: 'cueArrow' },
   cards: { header: 'cardsToggle', body: 'cardsBody', arrow: 'cardsArrow' },
   mapping: { header: 'mappingToggle', body: 'mappingBody', arrow: 'mappingArrow' },
+  joystick: { header: 'joyToggle', body: 'joyBody', arrow: 'joyArrow' },
 };
-const DEFAULT_PANEL_ORDER = ['cues', 'cards', 'mapping'];
+const DEFAULT_PANEL_ORDER = ['transport', 'cues', 'cards', 'mapping', 'joystick'];
 let currentLayout = {
   order: [...DEFAULT_PANEL_ORDER],
-  expanded: { cues: true, cards: false, mapping: false },
+  expanded: { transport: true, cues: true, cards: false, mapping: false, joystick: false },
 };
 let panelDrag = null; // { panelId, section, pointerId, startOrder }
 let layoutDirtyUntil = 0;
@@ -726,6 +950,7 @@ function toggleSection(panelId, headerId, bodyId, arrowId, onExpand) {
     savePanelLayout({ expanded: { [panelId]: expanded } });
   });
 }
+toggleSection('transport', 'transportToggle', 'transportBody', 'transportArrow');
 toggleSection('cues', 'cueToggle', 'cueBody', 'cueArrow');
 toggleSection('cards', 'cardsToggle', 'cardsBody', 'cardsArrow', () => {
   document.querySelectorAll('#cardsGrid .card-btn').forEach(btn => {
@@ -735,6 +960,9 @@ toggleSection('cards', 'cardsToggle', 'cardsBody', 'cardsArrow', () => {
 });
 toggleSection('mapping', 'mappingToggle', 'mappingBody', 'mappingArrow', () => {
   if (lastState && lastState.mapping) renderMapping(lastState.mapping);
+});
+toggleSection('joystick', 'joyToggle', 'joyBody', 'joyArrow', () => {
+  if (lastJoyState) renderJoystick(lastJoyState);
 });
 
 // Panel drag-and-drop reordering via left-side handle (mouse + touch)
@@ -1028,8 +1256,360 @@ function render(state) {
     }
   }
   renderMapping(state.mapping || { test_pattern: false, surfaces: [] });
+  renderJoystick(state.joystick);
   if (mainEl) mainEl.scrollTop = savedScrollTop;
 }
+
+let selectedJoySlotId = '';
+let joyMode = 'relative';
+let joyTouchXY = null;
+let joyAbsXY = null;
+let joyStrobeHeld = false;
+let joyFine = false;
+let joyFast = false;
+let joyInFlight = false;
+let lastJoySentAt = 0;
+let lastJoyState = null;
+
+function activeJoySlot(joyState) {
+  const slots = (joyState && joyState.slots) || [];
+  if (!slots.length || !selectedJoySlotId) return null;
+  const found = slots.find(s => s.id === selectedJoySlotId);
+  if (!found) {
+    selectedJoySlotId = '';
+    return null;
+  }
+  return found;
+}
+
+function renderJoystick(joyState) {
+  lastJoyState = joyState || { slots: [] };
+  const slots = (joyState && joyState.slots) || [];
+  const sel = $('joySlotSelect');
+  sel.innerHTML = '';
+  const noneOpt = document.createElement('option');
+  noneOpt.value = '';
+  noneOpt.textContent = 'Unassigned (None)';
+  sel.appendChild(noneOpt);
+  for (const s of slots) {
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    const enabled = s.enabled !== false;
+    const isWeb = !!s.is_web_remote;
+    if (!enabled) {
+      opt.textContent = `${s.name || s.id} (Disabled)`;
+      opt.disabled = true;
+      opt.style.color = '#6e7681';
+    } else if (!isWeb) {
+      const reason = s.device_id ? 'Local Controller' : 'Unassigned';
+      opt.textContent = `${s.name || s.id} (${reason})`;
+      opt.disabled = true;
+      opt.style.color = '#6e7681';
+    } else {
+      opt.textContent = s.name || s.id;
+    }
+    sel.appendChild(opt);
+  }
+  const slot = activeJoySlot(joyState);
+  sel.value = slot ? slot.id : '';
+
+  const mainEl = $('joyMain');
+  const pill = $('joyStatusPill');
+  const pad = $('joyPad');
+  const ovBtn = $('joyOverrideBtn');
+  if (!slots.length) {
+    $('joyEmptyMsg').style.display = 'block';
+    mainEl.style.display = 'none';
+    pill.textContent = 'NO SLOTS';
+    pill.className = 'joy-pill';
+    ovBtn.disabled = true;
+    ovBtn.style.opacity = '0.45';
+    ovBtn.classList.remove('override-on');
+    pad.classList.remove('override-glow', 'armed-glow');
+    return;
+  }
+
+  $('joyEmptyMsg').style.display = 'none';
+  mainEl.style.display = 'flex';
+  if (!slot) {
+    mainEl.style.opacity = '0.4';
+    mainEl.style.pointerEvents = 'none';
+    pill.textContent = 'UNASSIGNED';
+    pill.className = 'joy-pill';
+    ovBtn.disabled = true;
+    ovBtn.style.opacity = '0.45';
+    ovBtn.classList.remove('override-on');
+    pad.classList.remove('override-glow', 'armed-glow');
+    $('joyPosLbl').textContent = 'Select a Followspot slot';
+    $('joyDimVal').textContent = '—';
+    $('joyColorChips').innerHTML = '';
+    $('joyGoboChips').innerHTML = '';
+    return;
+  }
+
+  const slotEnabled = slot.enabled !== false && !!slot.is_web_remote;
+  mainEl.style.opacity = slotEnabled ? '1' : '0.4';
+  mainEl.style.pointerEvents = slotEnabled ? 'auto' : 'none';
+  ovBtn.disabled = !slotEnabled;
+  ovBtn.style.opacity = slotEnabled ? '1' : '0.45';
+  pad.classList.remove('override-glow', 'armed-glow');
+  ovBtn.classList.toggle('override-on', slotEnabled && !!slot.manual_override);
+  if (slot.enabled === false) {
+    pill.textContent = 'DISABLED';
+    pill.className = 'joy-pill';
+  } else if (!slot.is_web_remote) {
+    pill.textContent = slot.device_id ? 'LOCAL ONLY' : 'UNASSIGNED';
+    pill.className = 'joy-pill';
+  } else if (slot.manual_override) {
+    pill.textContent = 'OVERRIDE LOCKED';
+    pill.className = 'joy-pill override';
+    pad.classList.add('override-glow');
+  } else if (slot.active) {
+    pill.textContent = 'CUE ARMED';
+    pill.className = 'joy-pill armed';
+    pad.classList.add('armed-glow');
+  } else {
+    pill.textContent = 'DISARMED';
+    pill.className = 'joy-pill';
+  }
+  $('joyPosLbl').textContent = `Pan ${slot.pan_16bit || 0} / Tilt ${slot.tilt_16bit || 0}`;
+  $('joyParkBtn').classList.toggle('active', !!slot.parked);
+  $('joyStrobeBtn').classList.toggle('active', !!slot.hot_strobe || joyStrobeHeld);
+  if (slot.dimmer !== null && slot.dimmer !== undefined) {
+    $('joyDimSlider').value = String(slot.dimmer);
+    $('joyDimVal').textContent = `${Math.round((slot.dimmer / 255) * 100)}%`;
+  } else {
+    $('joyDimVal').textContent = 'Cue';
+  }
+
+  const cWrap = $('joyColorChips');
+  cWrap.innerHTML = '';
+  (slot.color_steps || []).forEach((cs, idx) => {
+    const b = document.createElement('button');
+    b.className = 'joy-chip' + (idx === slot.color_idx ? ' active' : '');
+    b.textContent = cs.label || `C${idx + 1}`;
+    if (cs.mode !== 'channel' && Array.isArray(cs.rgbwauv) && cs.rgbwauv.length >= 3) {
+      const hex = '#' + cs.rgbwauv.slice(0, 3).map(v => Math.max(0, Math.min(255, v | 0)).toString(16).padStart(2, '0')).join('');
+      b.style.backgroundColor = hex;
+      b.style.color = isLightHex(hex) ? '#111111' : '#ffffff';
+    }
+    b.addEventListener('click', () => postJoyAction(slot.id, 'color_set', idx));
+    cWrap.appendChild(b);
+  });
+
+  const gWrap = $('joyGoboChips');
+  gWrap.innerHTML = '';
+  (slot.gobo_steps || []).forEach((gs, idx) => {
+    const b = document.createElement('button');
+    b.className = 'joy-chip' + (idx === slot.gobo_idx ? ' active' : '');
+    b.textContent = gs.label || `G${idx + 1}`;
+    b.addEventListener('click', () => postJoyAction(slot.id, 'gobo_set', idx));
+    gWrap.appendChild(b);
+  });
+}
+
+async function postJoyAction(slotId, action, param = '') {
+  if (!isConnected || !slotId) return;
+  try {
+    const res = await fetchWithTimeout('/api/joystick_action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slot_id: slotId, action, param }),
+    }, 1500);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.joystick) renderJoystick(data.joystick);
+    }
+  } catch (_e) {}
+}
+
+async function sendJoyFrame(payload, force = false) {
+  if (!isConnected || !selectedJoySlotId) return;
+  const now = performance.now();
+  if (!force && (joyInFlight || now - lastJoySentAt < 26)) return;
+  joyInFlight = true;
+  lastJoySentAt = now;
+  try {
+    await fetchWithTimeout('/api/joystick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slot_id: selectedJoySlotId, ...payload }),
+    }, 800);
+  } catch (_e) {
+  } finally {
+    joyInFlight = false;
+  }
+}
+
+$('joySlotSelect').addEventListener('change', e => {
+  selectedJoySlotId = e.target.value;
+  if (lastJoyState) renderJoystick(lastJoyState);
+});
+$('joyOverrideBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'joystick_override'));
+$('joyHomeBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'home'));
+$('joyParkBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'park_toggle'));
+$('joyZoomOutBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'zoom_step', -1));
+$('joyZoomInBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'zoom_step', 1));
+$('joyColorPrevBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'color_prev'));
+$('joyColorNextBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'color_next'));
+$('joyGoboPrevBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'gobo_prev'));
+$('joyGoboNextBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'gobo_next'));
+$('joyDimSlider').addEventListener('input', e => postJoyAction(selectedJoySlotId, 'dimmer_set', parseInt(e.target.value, 10)));
+$('joyDimRelBtn').addEventListener('click', () => postJoyAction(selectedJoySlotId, 'dimmer_set', ''));
+
+$('joyFineBtn').addEventListener('click', () => {
+  joyFine = !joyFine;
+  if (joyFine) joyFast = false;
+  $('joyFineBtn').classList.toggle('active', joyFine);
+  $('joyFastBtn').classList.toggle('active', joyFast);
+});
+$('joyFastBtn').addEventListener('click', () => {
+  joyFast = !joyFast;
+  if (joyFast) joyFine = false;
+  $('joyFastBtn').classList.toggle('active', joyFast);
+  $('joyFineBtn').classList.toggle('active', joyFine);
+});
+$('joyModeBtn').addEventListener('click', () => {
+  joyMode = joyMode === 'relative' ? 'absolute' : 'relative';
+  $('joyModeBtn').textContent = joyMode === 'relative' ? 'Mode: Relative' : 'Mode: Absolute';
+  $('joyPad').classList.toggle('abs', joyMode === 'absolute');
+  joyTouchXY = null;
+  joyAbsXY = null;
+  $('joyPuck').style.left = '50%';
+  $('joyPuck').style.top = '50%';
+});
+
+(function initTouchStickAndStrobe() {
+  const pad = $('joyPad');
+  const puck = $('joyPuck');
+  let stickPtrId = null;
+  let strobePtrId = null;
+
+  function updatePad(clientX, clientY) {
+    const r = pad.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const rad = Math.max(20, r.width / 2 - 14);
+    let dx = (clientX - cx) / rad;
+    let dy = (clientY - cy) / rad;
+    if (joyMode === 'relative') {
+      const mag = Math.hypot(dx, dy);
+      if (mag > 1) { dx /= mag; dy /= mag; }
+      joyTouchXY = [dx, dy];
+      joyAbsXY = null;
+      puck.style.left = `${50 + dx * 40}%`;
+      puck.style.top = `${50 + dy * 40}%`;
+    } else {
+      const nx = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+      const ny = Math.max(0, Math.min(1, (clientY - r.top) / r.height));
+      joyAbsXY = [nx, ny];
+      joyTouchXY = null;
+      puck.style.left = `${nx * 100}%`;
+      puck.style.top = `${ny * 100}%`;
+    }
+  }
+
+  function releaseStick() {
+    stickPtrId = null;
+    joyTouchXY = null;
+    joyAbsXY = null;
+    if (joyMode === 'relative') {
+      puck.style.left = '50%';
+      puck.style.top = '50%';
+    }
+    sendJoyFrame({ touch_xy: [0, 0], abs_xy: null, hold_strobe: joyStrobeHeld, fine: joyFine, fast: joyFast }, true);
+  }
+
+  pad.addEventListener('pointerdown', e => {
+    if (stickPtrId !== null) return;
+    e.preventDefault();
+    stickPtrId = e.pointerId;
+    try { pad.setPointerCapture(e.pointerId); } catch (_e) {}
+    updatePad(e.clientX, e.clientY);
+  });
+  pad.addEventListener('pointermove', e => {
+    if (e.pointerId !== stickPtrId) return;
+    e.preventDefault();
+    updatePad(e.clientX, e.clientY);
+  });
+  pad.addEventListener('pointerup', e => { if (e.pointerId === stickPtrId) releaseStick(); });
+  pad.addEventListener('pointercancel', e => { if (e.pointerId === stickPtrId) releaseStick(); });
+
+  const sBtn = $('joyStrobeBtn');
+  sBtn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    strobePtrId = e.pointerId;
+    joyStrobeHeld = true;
+    sBtn.classList.add('active');
+    try { sBtn.setPointerCapture(e.pointerId); } catch (_e) {}
+    sendJoyFrame({ touch_xy: joyTouchXY, abs_xy: joyAbsXY, hold_strobe: true, fine: joyFine, fast: joyFast }, true);
+  });
+  function releaseStrobe(e) {
+    if (e && e.pointerId !== undefined && e.pointerId !== strobePtrId) return;
+    strobePtrId = null;
+    joyStrobeHeld = false;
+    sBtn.classList.remove('active');
+    sendJoyFrame({ touch_xy: joyTouchXY, abs_xy: joyAbsXY, hold_strobe: false, fine: joyFine, fast: joyFast }, true);
+  }
+  sBtn.addEventListener('pointerup', releaseStrobe);
+  sBtn.addEventListener('pointercancel', releaseStrobe);
+
+  window.addEventListener('blur', () => { releaseStick(); releaseStrobe(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseStick(); releaseStrobe(); } });
+})();
+
+(function pollGamepadAndTouchLoop() {
+  function readBrowserGamepad() {
+    if (!navigator.getGamepads) return null;
+    const gps = navigator.getGamepads();
+    for (const gp of gps) {
+      if (!gp || !gp.connected) continue;
+      const axes = {};
+      gp.axes.forEach((v, i) => { axes[i] = v; });
+      const pressed = [];
+      gp.buttons.forEach((b, i) => {
+        if (b && b.pressed) {
+          if (i === 12) pressed.push('hat:0:0,1');
+          else if (i === 13) pressed.push('hat:0:0,-1');
+          else if (i === 14) pressed.push('hat:0:-1,0');
+          else if (i === 15) pressed.push('hat:0:1,0');
+          else pressed.push(`btn:${i}`);
+        }
+      });
+      return { name: gp.id || 'Browser Gamepad', axes, pressed };
+    }
+    return null;
+  }
+
+  let prevGpHadInput = false;
+  function step() {
+    const gp = readBrowserGamepad();
+    const badge = $('joySourceBadge');
+    if (gp) {
+      badge.textContent = `🎮 ${gp.name.slice(0, 22)}`;
+      badge.className = 'joy-pill armed';
+    } else {
+      badge.textContent = 'Touch Pad';
+      badge.className = 'joy-pill';
+    }
+    const touching = !!(joyTouchXY || joyAbsXY || joyStrobeHeld);
+    if (selectedJoySlotId && (touching || gp || prevGpHadInput)) {
+      sendJoyFrame({
+        axes: gp ? gp.axes : null,
+        pressed: gp ? gp.pressed : null,
+        touch_xy: joyTouchXY,
+        abs_xy: joyAbsXY,
+        hold_strobe: joyStrobeHeld,
+        fine: joyFine,
+        fast: joyFast,
+        source_label: gp ? gp.name : 'Touch Remote',
+      });
+      prevGpHadInput = !!gp;
+    }
+    requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+})();
 
 // --- Mapping panel state & interactive drag grid ---
 const MAP_W = 400;
@@ -1456,8 +2036,8 @@ setInterval(() => {
 """
 
 
-DEFAULT_PANEL_ORDER = ("cues", "cards", "mapping")
-DEFAULT_PANEL_EXPANDED = {"cues": True, "cards": False, "mapping": False}
+DEFAULT_PANEL_ORDER = ("transport", "cues", "cards", "mapping", "joystick")
+DEFAULT_PANEL_EXPANDED = {"transport": True, "cues": True, "cards": False, "mapping": False, "joystick": False}
 
 
 def normalize_panel_layout(raw: Any) -> dict[str, Any]:
@@ -1468,6 +2048,8 @@ def normalize_panel_layout(raw: Any) -> dict[str, Any]:
             key = str(item).strip().lower()
             if key in DEFAULT_PANEL_ORDER and key not in order:
                 order.append(key)
+    if "transport" not in order:
+        order.insert(0, "transport")
     for key in DEFAULT_PANEL_ORDER:
         if key not in order:
             order.append(key)
@@ -1491,8 +2073,10 @@ class WebRemoteServer:
         on_mapping_changed: Callable[[str], None] | None = None,
         panel_layout: dict[str, Any] | None = None,
         on_layout_changed: Callable[[dict[str, Any]], None] | None = None,
+        joystick_engine: Any = None,
     ) -> None:
         self._engine = engine
+        self._joystick = joystick_engine
         self.host = host
         self.port = port
         self._on_mapping_changed = on_mapping_changed
@@ -1642,6 +2226,11 @@ class WebRemoteServer:
                 "surfaces": surfaces_out,
             },
             "panel_layout": self.get_panel_layout(),
+            "joystick": (
+                self._joystick.build_web_state()
+                if self._joystick is not None
+                else {"cue_armed": False, "manual_override": False, "any_active": False, "slots": []}
+            ),
         }
 
     def _toggle_pause_resume(self) -> None:
@@ -1762,6 +2351,37 @@ class WebRemoteServer:
                 elif path == "/api/layout":
                     layout = server.update_panel_layout(body if isinstance(body, dict) else {})
                     self._send_json({"ok": True, "panel_layout": layout})
+                elif path == "/api/joystick":
+                    if server._joystick is not None:
+                        sid = str(body.get("slot_id", "")).strip()
+                        if sid:
+                            t_xy = body.get("touch_xy")
+                            a_xy = body.get("abs_xy")
+                            server._joystick.ingest_web_input(
+                                sid,
+                                axes=body.get("axes"),
+                                pressed=body.get("pressed"),
+                                touch_xy=(tuple(t_xy) if isinstance(t_xy, (list, tuple)) and len(t_xy) == 2 else None),
+                                abs_xy=(tuple(a_xy) if isinstance(a_xy, (list, tuple)) and len(a_xy) == 2 else None),
+                                hold_strobe=bool(body.get("hold_strobe", False)),
+                                fine=bool(body.get("fine", False)),
+                                fast=bool(body.get("fast", False)),
+                                source_label=str(body.get("source_label") or "Web Remote"),
+                            )
+                    self._send_json({"ok": True})
+                elif path == "/api/joystick_action":
+                    if server._joystick is not None:
+                        sid = str(body.get("slot_id", "")).strip()
+                        action = str(body.get("action", "")).strip()
+                        param = body.get("param", "")
+                        if sid and action:
+                            server._joystick.trigger_slot_action(sid, action, param)
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "joystick": server._joystick.build_web_state() if server._joystick is not None else {},
+                        }
+                    )
                 elif path == "/api/mapping/reset":
                     surf_id = str(body.get("surface_id", "")).strip()
                     surf = next(

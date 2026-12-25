@@ -480,6 +480,24 @@ class StagePad2D(QWidget):
         self.position_changed.emit(pan, tilt)
 
 
+class _ClickableParamLabel(QLabel):
+    """Clickable slider parameter label that extracts parameter metadata & current value."""
+
+    clicked = Signal()
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._full_text = text
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class LightInspectorWidget(QWidget):
     """Tab 4: Instant patcher, Custom Fixture Editor, Groups panel, HSV, Extra DMX channels, Stage Pad."""
 
@@ -488,10 +506,12 @@ class LightInspectorWidget(QWidget):
     update_cue_requested = Signal(object)  # LightCue
     record_chase_requested = Signal(list, int, int, str, str)  # steps, step_dur_ms, xfade_ms, curve, custom_name
     update_chase_requested = Signal(object)  # ChaseCue
+    parameter_selected = Signal(str, str, int)  # param_key, display_label, current_value
 
-    def __init__(self, artnet: ArtNetEngine, parent=None) -> None:
+    def __init__(self, artnet: ArtNetEngine, parent=None, joystick_engine: Any = None) -> None:
         super().__init__(parent)
         self._artnet = artnet
+        self._joystick_engine = joystick_engine
         self._show: Show | None = None
         self._cue: LightCue | None = None
         self._chase_cue: ChaseCue | None = None
@@ -807,6 +827,18 @@ class LightInspectorWidget(QWidget):
         chase_main.addLayout(chase_ch_col, 2)
         chase_main.addLayout(chase_right, 2)
         left_tabs.addTab(chase_tab, "Chases")
+        self.joystick_panel = None
+        if self._joystick_engine is not None:
+            from ui.joystick_panel import JoystickPanelWidget
+
+            self._joystick_engine.set_callbacks(on_parameter_lookup=self.read_current_param_value)
+            self.joystick_panel = JoystickPanelWidget(
+                self._joystick_engine, self, param_provider=self.available_dmx_parameters
+            )
+            self.joystick_panel.modified.connect(self.show_modified)
+            self.parameter_selected.connect(self.joystick_panel.capture_parameter)
+            left_tabs.addTab(self.joystick_panel, "Joystick")
+        self._left_tabs = left_tabs
         left_tabs.setCurrentIndex(0)
 
         root.addWidget(left_tabs, 2)
@@ -907,7 +939,9 @@ class LightInspectorWidget(QWidget):
         self._dimmer_slider = self._make_dmx_slider()
         self._dimmer_slider.setMinimumWidth(40)
         self._rgbwauv_sliders: list[QSlider] = []
-        dim_lbl = self._make_ellipsized_slider_label("Dimmer")
+        dim_lbl = self._make_ellipsized_slider_label(
+            "Dimmer", on_click=lambda: self._on_param_label_clicked("dimmer", "Dimmer", self._dimmer_slider)
+        )
         dim_row = self._make_channel_slider_row(self._dimmer_slider)
         self._core_slider_rows["dimmer"] = (dim_lbl, dim_row)
         core_form.addRow(dim_lbl, dim_row)
@@ -915,7 +949,10 @@ class LightInspectorWidget(QWidget):
             s = self._make_dmx_slider()
             s.setMinimumWidth(40)
             self._rgbwauv_sliders.append(s)
-            lbl = self._make_ellipsized_slider_label(label)
+            key = f"color:{label.lower()}"
+            lbl = self._make_ellipsized_slider_label(
+                label, on_click=lambda k=key, nm=label, sl=s: self._on_param_label_clicked(k, nm, sl)
+            )
             rw = self._make_channel_slider_row(s)
             self._core_slider_rows[label.lower()] = (lbl, rw)
             core_form.addRow(lbl, rw)
@@ -970,13 +1007,18 @@ class LightInspectorWidget(QWidget):
         pt_row.addStretch(1)
         right_layout.addLayout(pt_row)
         inv_row = QHBoxLayout()
-        inv_row.setSpacing(10)
-        self.invert_h_chk = QCheckBox("Invert H (Pan)")
+        inv_row.setSpacing(6)
+        self.invert_h_chk = make_toggle_button("Invert H (Pan)")
         self.invert_h_chk.setToolTip("Invert horizontal pad direction for Pan")
-        self.invert_v_chk = QCheckBox("Invert V (Tilt)")
+        self.invert_v_chk = make_toggle_button("Invert V (Tilt)")
         self.invert_v_chk.setToolTip("Invert vertical pad direction for Tilt")
+        self.joy_arm_btn = make_toggle_button("Joystick")
+        self.joy_arm_btn.setToolTip(
+            "Arm Followspot Joystick when this Light Cue triggers (Off = cue controls light; On = Joystick controls light)"
+        )
         inv_row.addWidget(self.invert_h_chk)
         inv_row.addWidget(self.invert_v_chk)
+        inv_row.addWidget(self.joy_arm_btn)
         inv_row.addStretch(1)
         right_layout.addLayout(inv_row)
         self.zone_row = QHBoxLayout()
@@ -1062,6 +1104,7 @@ class LightInspectorWidget(QWidget):
         self.home_pt_btn.customContextMenuRequested.connect(self._home_pt_context_menu)
         self.invert_h_chk.toggled.connect(self._on_pad_invert_toggled)
         self.invert_v_chk.toggled.connect(self._on_pad_invert_toggled)
+        self.joy_arm_btn.toggled.connect(self._on_pad_joystick_toggled)
         self._load_home_pan_tilt()
         self.record_cue_btn.clicked.connect(self._on_record_cue_clicked)
         self.update_cue_btn.clicked.connect(self._on_update_cue_clicked)
@@ -1176,10 +1219,20 @@ class LightInspectorWidget(QWidget):
         if not (0 <= idx < len(favs)):
             return
         menu = QMenu(self)
+        act_joy = None
+        fav_rgb: tuple[int, int, int] | None = None
+        if isinstance(favs[idx], list) and len(favs[idx]) >= 3 and self.joystick_panel is not None:
+            fav_rgb = (int(favs[idx][0]), int(favs[idx][1]), int(favs[idx][2]))
+            act_joy = menu.addAction("Add to Joystick Mapping")
+            menu.addSeparator()
         act_clear = menu.addAction("Clear")
         act_clear_all = menu.addAction("Clear All")
         chosen = menu.exec(global_pos)
-        if chosen == act_clear:
+        if act_joy is not None and chosen == act_joy and fav_rgb is not None:
+            if hasattr(self, "_left_tabs"):
+                self._left_tabs.setCurrentWidget(self.joystick_panel)
+            self.joystick_panel.capture_color_preset(*fav_rgb)
+        elif chosen == act_clear:
             favs[idx] = []
             self._show.settings.favorite_colors = favs
             self._refresh_favorite_colors()
@@ -1323,6 +1376,8 @@ class LightInspectorWidget(QWidget):
         self._compute_next_free_address()
         self.refresh_chase_targets()
         self._refresh_available_show_patches()
+        if self.joystick_panel is not None:
+            self.joystick_panel.bind_show(show)
 
     def bind_cue(self, cue: LightCue | ChaseCue | None) -> None:
         self._cue = cue if isinstance(cue, LightCue) else None
@@ -1337,10 +1392,14 @@ class LightInspectorWidget(QWidget):
                 idx = self.curve_combo.findText(cue.fade_curve)
                 if idx >= 0:
                     self.curve_combo.setCurrentIndex(idx)
+                self.joy_arm_btn.setChecked(bool(getattr(cue, "joystick_armed", False)))
             elif isinstance(cue, ChaseCue):
                 self._load_chase_into_editor(cue)
                 self.refresh_chase_targets(select_id=cue.id)
                 self.left_tabs.setCurrentIndex(2)
+                self.joy_arm_btn.setChecked(False)
+            else:
+                self.joy_arm_btn.setChecked(False)
             self._load_selected_fixture_into_controls()
         finally:
             self._updating_ui = False
@@ -1528,11 +1587,90 @@ class LightInspectorWidget(QWidget):
         self._sync_preview_chase_visual()
         if not self.isVisible() or self._show is None or not self._selected_channels:
             return
-        if not self._artnet.has_active_chases():
+        ch_num = self._selected_channels[0]
+        has_chase = self._artnet.has_active_chases()
+        joy_fov = self._artnet.get_followspot_override(ch_num)
+        if not has_chase and not joy_fov:
             return
-        fx = next((f for f in self._show.patch if f.channel_num == self._selected_channels[0]), None)
+        fx = next((f for f in self._show.patch if f.channel_num == ch_num), None)
         profile = self._artnet.profiles.get(fx.profile_id) if fx else None
         if fx is None or not profile:
+            return
+
+        if not has_chase and joy_fov:
+            ridden: set[str] = set()
+            if self._joystick_engine is not None and self._show is not None:
+                for js_slot in self._show.joystick_slots or []:
+                    if isinstance(js_slot, dict) and js_slot.get("id"):
+                        if ch_num in self._joystick_engine.resolve_slot_channels(js_slot):
+                            ridden |= self._joystick_engine.runtime_for(str(js_slot["id"])).live_slider_params
+            self._updating_ui = True
+            try:
+                pan = joy_fov.get("pan_16bit")
+                tilt = joy_fov.get("tilt_16bit")
+                if pan is not None and tilt is not None:
+                    pan_i = max(0, min(65535, int(pan)))
+                    tilt_i = max(0, min(65535, int(tilt)))
+                    self.stage_pad.set_pan_tilt(pan_i, tilt_i)
+                    self._set_pan_tilt_spins(pan_i, tilt_i)
+                buf = self._artnet.snapshot_universe(fx.universe)
+                base = max(0, int(fx.dmx_address) - 1)
+                buf_dim: int | None = None
+                buf_rgb: dict[int, int] = {}
+                buf_extra: dict[int, int] = {}
+                for ch_def in profile.get("channels", []):
+                    off_i = int(ch_def.get("offset", 0))
+                    idx_i = base + off_i
+                    if not (0 <= idx_i < 512):
+                        continue
+                    role_i = str(ch_def.get("role", "raw"))
+                    if role_i in DIMMER_ROLES:
+                        buf_dim = int(buf[idx_i])
+                    elif role_i in COLOR_INDEX_BY_ROLE:
+                        buf_rgb[COLOR_INDEX_BY_ROLE[role_i]] = int(buf[idx_i])
+                    elif off_i in self._extra_sliders:
+                        buf_extra[off_i] = int(buf[idx_i])
+
+                dim = joy_fov.get("dimmer_force", joy_fov.get("dimmer"))
+                if dim is None:
+                    dim = buf_dim
+                if dim is not None and "dimmer" not in ridden:
+                    self._dimmer_slider.setValue(max(0, min(255, int(dim))))
+                rgb = joy_fov.get("rgbwauv")
+                cnames = ("red", "green", "blue", "white", "amber", "uv")
+                if isinstance(rgb, (list, tuple)) and len(rgb) >= 3:
+                    for idx, sl in enumerate(self._rgbwauv_sliders):
+                        if idx < len(rgb) and f"color:{cnames[idx]}" not in ridden:
+                            sl.setValue(max(0, min(255, int(rgb[idx]))))
+                    self._sync_wheel_from_rgb(int(rgb[0]), int(rgb[1]), int(rgb[2]))
+                elif buf_rgb:
+                    for idx, sl in enumerate(self._rgbwauv_sliders):
+                        if idx in buf_rgb and f"color:{cnames[idx]}" not in ridden:
+                            sl.setValue(max(0, min(255, int(buf_rgb[idx]))))
+                    self._sync_wheel_from_rgb(
+                        self._rgbwauv_sliders[0].value(),
+                        self._rgbwauv_sliders[1].value(),
+                        self._rgbwauv_sliders[2].value(),
+                    )
+                extra_by_role = joy_fov.get("extra_channels") or {}
+                raw_ch = joy_fov.get("raw_channels") or {}
+                for ch_def in profile.get("channels", []):
+                    off = int(ch_def.get("offset", 0))
+                    if off not in self._extra_sliders:
+                        continue
+                    role = str(ch_def.get("role", "raw"))
+                    if f"role:{role}:{off}" in ridden:
+                        continue
+                    val = raw_ch.get(str(off))
+                    if val is None and role in extra_by_role:
+                        val = extra_by_role[role]
+                    if val is None:
+                        val = buf_extra.get(off)
+                    if val is not None:
+                        sl, _ed = self._extra_sliders[off]
+                        sl.setValue(max(0, min(255, int(val))))
+            finally:
+                self._updating_ui = False
             return
         buf = self._artnet.snapshot_universe(fx.universe)
         base = max(0, int(fx.dmx_address) - 1)
@@ -1921,6 +2059,8 @@ class LightInspectorWidget(QWidget):
             self.patch_table.blockSignals(False)
         if self._show.patch and not self._selected_channels:
             self._on_patch_selection_changed()
+        if getattr(self, "joystick_panel", None) is not None:
+            self.joystick_panel._refresh_target_combo()
 
     def _on_patch_item_changed(self, item: QTableWidgetItem) -> None:
         if self._show is None or self._locked:
@@ -1989,6 +2129,8 @@ class LightInspectorWidget(QWidget):
             self.groups_list.setCurrentRow(target_row)
         self.groups_list.blockSignals(False)
         self._refresh_group_members()
+        if getattr(self, "joystick_panel", None) is not None:
+            self.joystick_panel._refresh_target_combo()
 
     def _current_group(self) -> FixtureGroup | None:
         if self._show is None:
@@ -2402,15 +2544,111 @@ class LightInspectorWidget(QWidget):
         self._load_selected_fixture_into_controls()
         if self.locate_btn.isChecked():
             self._artnet.set_locate_channels(set(self._selected_channels))
+        if getattr(self, "joystick_panel", None) is not None:
+            self.joystick_panel._refresh_target_parameters()
 
     @staticmethod
-    def _make_ellipsized_slider_label(text: str, width: int = 72) -> QLabel:
-        lbl = QLabel()
+    def _make_ellipsized_slider_label(text: str, width: int = 72, on_click=None) -> QLabel:
+        lbl = _ClickableParamLabel(text) if on_click is not None else QLabel()
         lbl.setFixedWidth(width)
         lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        lbl.setToolTip(text)
+        tip = f"{text} — Click to extract parameter & value for Joystick mapping" if on_click is not None else text
+        lbl.setToolTip(tip)
         lbl.setText(lbl.fontMetrics().elidedText(text, Qt.ElideRight, width - 2))
+        if on_click is not None and isinstance(lbl, _ClickableParamLabel):
+            lbl.setStyleSheet(
+                "QLabel { color: #D7E2DA; padding-right: 2px; }"
+                "QLabel:hover { color: #50C878; text-decoration: underline; }"
+            )
+            lbl.clicked.connect(on_click)
         return lbl
+
+    def _on_param_label_clicked(
+        self, param_key: str, label: str, slider: QSlider, lbl_widget: QLabel | None = None
+    ) -> None:
+        val = int(slider.value())
+        target_lbl = lbl_widget
+        if target_lbl is None:
+            core_key = param_key.split(":", 1)[1] if param_key.startswith("color:") else param_key
+            pair = self._core_slider_rows.get(core_key)
+            if pair is not None:
+                target_lbl = pair[0]
+        if target_lbl is not None:
+            target_lbl.setStyleSheet("QLabel { color: #F59E0B; font-weight: 700; padding-right: 2px; }")
+            QTimer.singleShot(
+                900,
+                lambda l=target_lbl: l.setStyleSheet(
+                    "QLabel { color: #D7E2DA; padding-right: 2px; }"
+                    "QLabel:hover { color: #50C878; text-decoration: underline; }"
+                ),
+            )
+        self.parameter_selected.emit(param_key, label, val)
+
+    def read_current_param_value(self, param_key: str) -> int | None:
+        """Read current slider value (0-255) matching param_key for Joystick 'Slider' ride mode."""
+        if param_key == "dimmer":
+            return int(self._dimmer_slider.value())
+        cnames = ("red", "green", "blue", "white", "amber", "uv")
+        if param_key.startswith("color:"):
+            cname = param_key.split(":", 1)[1].lower()
+            if cname in cnames:
+                return int(self._rgbwauv_sliders[cnames.index(cname)].value())
+        if param_key.startswith("role:"):
+            parts = param_key.split(":")
+            off_s = parts[2] if len(parts) > 2 else ""
+            if off_s.isdigit() and int(off_s) in self._extra_sliders:
+                return int(self._extra_sliders[int(off_s)][0].value())
+            role_target = parts[1] if len(parts) > 1 else ""
+            if role_target and self._show is not None and self._selected_channels:
+                fx = next((f for f in self._show.patch if f.channel_num == self._selected_channels[0]), None)
+                prof = self._artnet.profiles.get(fx.profile_id) if fx else None
+                if prof:
+                    for ch_def in prof.get("channels", []):
+                        if str(ch_def.get("role", "")) == role_target:
+                            off = int(ch_def.get("offset", 0))
+                            if off in self._extra_sliders:
+                                return int(self._extra_sliders[off][0].value())
+        return None
+
+    def available_dmx_parameters(self, channel_num: int | None = None) -> list[tuple[str, str, int]]:
+        """Return [(param_key, label, current_val)] for the pinned or currently selected fixture."""
+        target_ch = channel_num
+        if target_ch is None and self._selected_channels:
+            target_ch = self._selected_channels[0]
+        params: list[tuple[str, str, int]] = []
+        fx = next((f for f in self._show.patch if f.channel_num == target_ch), None) if (self._show and target_ch is not None) else None
+        prof = self._artnet.profiles.get(fx.profile_id) if fx else None
+        if prof is None:
+            params.append(("dimmer", "Dimmer", int(self._dimmer_slider.value())))
+            for idx, cname in enumerate(("Red", "Green", "Blue", "White", "Amber", "UV")):
+                params.append((f"color:{cname.lower()}", cname, int(self._rgbwauv_sliders[idx].value())))
+            return params
+
+        has_dim = bool(prof.get("virtual_dimmer", False))
+        cnames = ("red", "green", "blue", "white", "amber", "uv")
+        seen_keys: set[str] = set()
+        for ch_def in prof.get("channels", []):
+            role = str(ch_def.get("role", "raw"))
+            off = int(ch_def.get("offset", 0))
+            lbl = str(ch_def.get("label", role))
+            if role in DIMMER_ROLES:
+                if "dimmer" not in seen_keys:
+                    seen_keys.add("dimmer")
+                    params.append(("dimmer", "Dimmer", int(self._dimmer_slider.value())))
+                has_dim = True
+            elif role in COLOR_ROLES:
+                pk = f"color:{role}"
+                if pk not in seen_keys:
+                    seen_keys.add(pk)
+                    cur_v = int(self._rgbwauv_sliders[cnames.index(role)].value())
+                    params.append((pk, role.capitalize() if role != "uv" else "UV", cur_v))
+            elif role not in PAN_TILT_ROLES:
+                pk = f"role:{role}:{off}"
+                cur_v = int(self._extra_sliders[off][0].value()) if off in self._extra_sliders else int(ch_def.get("default", 0))
+                params.append((pk, lbl, cur_v))
+        if has_dim and "dimmer" not in seen_keys:
+            params.insert(0, ("dimmer", "Dimmer", int(self._dimmer_slider.value())))
+        return params
 
     def _update_core_slider_visibility(self) -> None:
         if not self._core_slider_rows:
@@ -2467,6 +2705,7 @@ class LightInspectorWidget(QWidget):
 
         for ch_def in extra_defs:
             offset = int(ch_def.get("offset", 0))
+            role = str(ch_def.get("role", "raw"))
             label = str(ch_def.get("label", f"Ch {offset + 1}"))
             dval = int(ch_def.get("default", 0))
             sl = self._make_dmx_slider(dval)
@@ -2478,7 +2717,12 @@ class LightInspectorWidget(QWidget):
             sl.valueChanged.connect(
                 lambda v, ed=edit: self._on_extra_slider_changed(v, ed)
             )
-            self.extra_form.addRow(self._make_ellipsized_slider_label(label), row_w)
+            pk = f"role:{role}:{offset}"
+            lbl_w = self._make_ellipsized_slider_label(
+                label,
+                on_click=lambda k=pk, nm=label, s=sl: self._on_param_label_clicked(k, nm, s),
+            )
+            self.extra_form.addRow(lbl_w, row_w)
 
     def _on_extra_slider_changed(self, value: int, val_lbl: QLineEdit) -> None:
         val_lbl.blockSignals(True)
@@ -2502,6 +2746,43 @@ class LightInspectorWidget(QWidget):
         if self._updating_ui or self._cue is None or self._locked:
             return
         self._mark_cue_dirty()
+
+    def _on_pad_joystick_toggled(self, checked: bool) -> None:
+        if self._updating_ui or self._cue is None or self._locked:
+            return
+        self._cue.joystick_armed = bool(checked)
+        self.update_cue_requested.emit(self._cue)
+
+    def _merge_followspot_into_state(self, ch_num: int, base_state: dict[str, Any]) -> dict[str, Any]:
+        """Overlay active Joystick followspot channels onto a fixture state dict."""
+        fov = self._artnet.get_followspot_override(ch_num)
+        if not fov:
+            return dict(base_state)
+        st = copy.deepcopy(dict(base_state))
+        if fov.get("pan_16bit") is not None:
+            st["pan_16bit"] = int(fov["pan_16bit"])
+        if fov.get("tilt_16bit") is not None:
+            st["tilt_16bit"] = int(fov["tilt_16bit"])
+        dim = fov.get("dimmer_force", fov.get("dimmer"))
+        if dim is not None:
+            st["dimmer"] = int(dim)
+        if isinstance(fov.get("rgbwauv"), (list, tuple)):
+            st["rgbwauv"] = list(fov["rgbwauv"])
+        if fov.get("extra_channels") or fov.get("raw_channels"):
+            merged_raw = dict(st.get("raw_channels") or {})
+            for ok, ov in (fov.get("raw_channels") or {}).items():
+                merged_raw[str(ok)] = int(ov)
+            if self._show is not None and fov.get("extra_channels"):
+                ex = fov["extra_channels"]
+                fx = next((f for f in self._show.patch if f.channel_num == ch_num), None)
+                prof = self._artnet.profiles.get(fx.profile_id) if fx else None
+                if prof:
+                    for ch_def in prof.get("channels", []):
+                        role = str(ch_def.get("role", ""))
+                        if role in ex:
+                            merged_raw[str(int(ch_def.get("offset", 0)))] = int(ex[role])
+            st["raw_channels"] = merged_raw
+        return st
 
     def _mark_cue_dirty(self) -> None:
         if self._cue is not None and not self._locked:
@@ -2548,6 +2829,7 @@ class LightInspectorWidget(QWidget):
             st = live if live else self._cue.fixture_states.get(ch_key, {})
         else:
             st = self._artnet.get_live_override(ch_num)
+        st = self._merge_followspot_into_state(ch_num, st)
         self._apply_state_to_controls(st)
 
     def _has_virtual_dimmer_selected(self) -> bool:
@@ -2757,6 +3039,8 @@ class LightInspectorWidget(QWidget):
                 states[str(k)] = copy.deepcopy(v)
         for k, v in self._artnet._live_overrides.items():
             states[str(k)] = copy.deepcopy(v)
+        for k in list(self._artnet._followspot_overrides.keys()):
+            states[str(k)] = self._merge_followspot_into_state(int(k), states.get(str(k), {}))
         if self._selected_channels:
             dimmer = self._dimmer_slider.value()
             rgbwauv = [s.value() for s in self._rgbwauv_sliders]
@@ -2792,6 +3076,7 @@ class LightInspectorWidget(QWidget):
             return
         self.update_current_cue_from_controls()
         self._cue.fade_curve = self.curve_combo.currentText()
+        self._cue.joystick_armed = bool(self.joy_arm_btn.isChecked())
         self._cue_dirty = False
         self.update_cue_btn.setEnabled(False)
         self.update_cue_requested.emit(self._cue)
@@ -2808,6 +3093,7 @@ class LightInspectorWidget(QWidget):
         """Explicitly commit current slider/wheel/pad values into the selected LightCue."""
         if self._cue is None or self._locked:
             return False
+        self._cue.joystick_armed = bool(self.joy_arm_btn.isChecked())
         for k, v in self._artnet._live_overrides.items():
             self._cue.fixture_states[str(k)] = copy.deepcopy(v)
         self._commit_controls_to_cue_and_live(save_to_cue=True)

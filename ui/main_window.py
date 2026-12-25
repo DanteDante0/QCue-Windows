@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
 
 from core.artnet import ArtNetEngine
 from core.engine import CueEngine
+from core.joystick_engine import JoystickEngine
 from core.osc_midi import OscMidiBridge
 from core.preflight import run_preflight, summarize_issues
 from core.show_model import (
@@ -924,6 +925,7 @@ class ShowCueMainWindow(QMainWindow):
     _visual_cue_triggered = Signal(str)  # cue_id (thread-safe stage window open)
     _web_mapping_changed = Signal(str)  # reason: "test_pattern" | "point" | "reset"
     _web_layout_changed = Signal(object)  # normalized panel_layout dict
+    _joystick_status_dirty = Signal()
 
     def __init__(
         self,
@@ -949,12 +951,21 @@ class ShowCueMainWindow(QMainWindow):
         self.video = VideoStageManager(show=show)
         self.video.configure(show, project_root=project_root)
         self.osc_midi = OscMidiBridge()
+        self.joystick = JoystickEngine(
+            artnet=self.artnet,
+            on_status_changed=self._joystick_status_dirty.emit,
+        )
+        self.joystick.configure_from_show(show)
 
         if start_artnet and not safe_mode:
             self.artnet.start()
             self.osc_midi.start()
+        if not safe_mode:
+            self.joystick.init_hardware()
 
         self.engine = CueEngine(show=show, artnet=self.artnet, audio=self.audio, video=self.video)
+        self.engine.set_joystick_engine(self.joystick)
+        self._joystick_status_dirty.connect(self._update_joystick_status_indicator)
         self.undo_stack = QUndoStack(self)
         self._cue_snapshots: dict[str, dict[str, Any]] = {}
         self._patch_snapshot: dict[str, Any] = {}
@@ -1193,7 +1204,7 @@ class ShowCueMainWindow(QMainWindow):
         self.stage_display_combo = self.surface_editor.display_combo
         self.stage_mode_combo = self.surface_editor.stage_mode_combo
         self._populate_toolbar_displays(set_default_mode=True)
-        self.light_inspector = LightInspectorWidget(self.artnet, self)
+        self.light_inspector = LightInspectorWidget(self.artnet, self, joystick_engine=self.joystick)
         self.group_inspector = GroupInspectorWidget(self)
         self.cards_inspector = CardsInspectorWidget(
             on_trigger_cue=self._trigger_card_cue, parent=self
@@ -1310,6 +1321,7 @@ class ShowCueMainWindow(QMainWindow):
             on_mapping_changed=self._web_mapping_changed.emit,
             panel_layout=saved_wr_layout,
             on_layout_changed=self._web_layout_changed.emit,
+            joystick_engine=self.joystick,
         )
         self.web_remote_url_label = QLabel()
         self.web_remote_url_label.setTextFormat(Qt.RichText)
@@ -1324,9 +1336,15 @@ class ShowCueMainWindow(QMainWindow):
         self.web_remote_port_spin.setFixedWidth(68)
         self.web_remote_port_spin.setToolTip("Web Remote HTTP port (changes apply immediately)")
         self.web_remote_port_spin.valueChanged.connect(self._on_web_remote_port_changed)
+        self.joystick_status_btn = QPushButton("Joystick: Disarmed")
+        self.joystick_status_btn.setCursor(Qt.PointingHandCursor)
+        self.joystick_status_btn.setToolTip("Followspot Joystick status (click to open Lighting → Joystick)")
+        self.joystick_status_btn.clicked.connect(self._focus_joystick_tab)
+        self.statusBar().addPermanentWidget(self.joystick_status_btn)
         self.statusBar().addPermanentWidget(self.preflight_status_btn)
         self.statusBar().addPermanentWidget(self.web_remote_url_label)
         self.statusBar().addPermanentWidget(self.web_remote_port_spin)
+        self._update_joystick_status_indicator()
         self._restart_web_remote(default_port)
         self._run_passive_preflight()
         self.statusBar().showMessage("QCue ready")
@@ -2295,6 +2313,9 @@ class ShowCueMainWindow(QMainWindow):
     def _bind_show_to_ui(self) -> None:
         root = self._show_path.parent if self._show_path else None
         self.cue_model.refresh_all()
+        if hasattr(self, "joystick"):
+            self.joystick.configure_from_show(self.engine.show)
+            self._update_joystick_status_indicator()
         self.audio_inspector.bind_show(self.engine.show, project_root=root)
         self.surface_editor.bind_show(self.engine.show, project_root=root)
         self.light_inspector.bind_show(self.engine.show)
@@ -4060,6 +4081,7 @@ class ShowCueMainWindow(QMainWindow):
             fade_time_ms=eff_fade,
             fade_curve=str(fade_curve or "linear"),
             duration_ms=eff_fade,
+            joystick_armed=bool(self.light_inspector.joy_arm_btn.isChecked()),
             fixture_states=copy.deepcopy(fixture_states),
         )
         matched_color = getattr(self.light_inspector, "last_recorded_row_color", None)
@@ -4170,6 +4192,8 @@ class ShowCueMainWindow(QMainWindow):
 
     def _on_tick(self) -> None:
         self.osc_midi.drain_into_engine(self.engine)
+        if hasattr(self, "joystick"):
+            self.joystick.tick()
         self.engine.tick()
         self.cue_model.refresh_status_column()
         self._refresh_active_sidebar()
@@ -4210,6 +4234,45 @@ class ShowCueMainWindow(QMainWindow):
         else:
             self.artnet_led.setText(f"● 40Hz Art-Net ({self.artnet.packets_sent})")
             self.artnet_led.setStyleSheet("color: #50C878; font-weight: 700;")
+
+    def _focus_joystick_tab(self) -> None:
+        self.inspector_tabs.setCurrentWidget(self.light_inspector)
+        if hasattr(self.light_inspector, "_left_tabs") and self.light_inspector.joystick_panel is not None:
+            self.light_inspector._left_tabs.setCurrentWidget(self.light_inspector.joystick_panel)
+
+    def _update_joystick_status_indicator(self) -> None:
+        if not hasattr(self, "joystick_status_btn") or not hasattr(self, "joystick"):
+            return
+        prev_active = getattr(self, "_joy_prev_any_active", False)
+        now_active = bool(self.joystick.any_active)
+        self._joy_prev_any_active = now_active
+        if prev_active and not now_active and hasattr(self, "light_inspector"):
+            self.light_inspector._load_selected_fixture_into_controls()
+        if self.joystick.has_manual_override:
+            ov_names = self.joystick.overridden_slot_names
+            if len(ov_names) == 1:
+                ov_txt = f"● OVERRIDE: {ov_names[0]}"
+            elif ov_names:
+                ov_txt = f"● OVERRIDE: {', '.join(ov_names[:2])}" + (f" +{len(ov_names) - 2}" if len(ov_names) > 2 else "")
+            else:
+                ov_txt = "● JOYSTICK OVERRIDE"
+            self.joystick_status_btn.setText(ov_txt)
+            self.joystick_status_btn.setStyleSheet(
+                "QPushButton { background-color: #D97706; color: #111111; border: 1px solid #FBBF24; "
+                "border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 700; }"
+            )
+        elif self.joystick.cue_armed:
+            self.joystick_status_btn.setText("● Spot Armed (Cue)")
+            self.joystick_status_btn.setStyleSheet(
+                "QPushButton { background-color: #1E5631; color: #D7F5DF; border: 1px solid #50C878; "
+                "border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 700; }"
+            )
+        else:
+            self.joystick_status_btn.setText("Joystick: Disarmed")
+            self.joystick_status_btn.setStyleSheet(
+                "QPushButton { background: transparent; color: #7C8780; border: 1px solid #2A322C; "
+                "border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 600; }"
+            )
 
     def _refresh_active_sidebar(self) -> None:
         active_ids = list(self.engine.active_cue_ids())

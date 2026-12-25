@@ -49,6 +49,7 @@ class CueRuntime:
     fade_out_started: bool = False
     error_message: str | None = None
     active_group_id: str | None = None
+    joystick_off_seq: int = 0
 
     def elapsed_ms(self, now_ns: int) -> int:
         if self.state == CueState.PAUSED:
@@ -74,6 +75,8 @@ class CueEngine:
         self._artnet = artnet
         self._audio = audio
         self._video = video
+        self._joystick: Any = None
+        self._light_cue_seq: int = 0
         self._preload_cap = max(2, int(preload_cap))
         self._clock_ns = clock_ns
 
@@ -96,6 +99,10 @@ class CueEngine:
         if self._standby_cue_id:
             self.load_cue(self._standby_cue_id)
         self.preload_hotkey_cues()
+
+    def set_joystick_engine(self, joystick: Any) -> None:
+        """Attach JoystickEngine for cue-level Followspot arming & panic disarm."""
+        self._joystick = joystick
 
     @property
     def show(self) -> Show:
@@ -378,6 +385,7 @@ class CueEngine:
     def stop_cue(self, cue_id: str, auto_load: bool = True) -> None:
         rt = self.get_runtime(cue_id)
         rt.state = CueState.STOPPED
+        rt.joystick_off_seq = 0
         cue = self._show.get_cue(cue_id)
         if isinstance(cue, GroupCue):
             for child_id in cue.children:
@@ -476,6 +484,8 @@ class CueEngine:
             )
         if self._artnet is not None:
             self._artnet.panic_fade(fade_ms, now)
+        if self._joystick is not None:
+            self._joystick.on_panic()
         if self._audio is not None:
             self._audio.panic_fade(fade_ms)
         if self._video is not None:
@@ -518,6 +528,8 @@ class CueEngine:
         self._panic_deadline_ns = 0
         if self._artnet is not None:
             self._artnet.hard_blackout()
+        if self._joystick is not None:
+            self._joystick.on_panic()
         if self._audio is not None:
             self._audio.hard_stop_all()
         if self._video is not None:
@@ -580,6 +592,11 @@ class CueEngine:
                         )
                 is_looping_audio = isinstance(cue, AudioCue) and cue.loop_enabled
                 if eff_dur_ms > 0 and elapsed_ms >= eff_dur_ms and not is_looping_audio:
+                    if rt.joystick_off_seq:
+                        seq = rt.joystick_off_seq
+                        rt.joystick_off_seq = 0
+                        if self._joystick is not None and not rt.audition and seq == self._light_cue_seq:
+                            self._joystick.apply_cue_armed(False, cue_id=cue.id)
                     if cue.post_wait_ms > 0:
                         rt.state = CueState.POST_WAIT
                         rt.phase_start_ns = now
@@ -698,6 +715,20 @@ class CueEngine:
             self.set_standby(cue.target_cue_id)
         elif isinstance(cue, GroupCue):
             self._execute_group(cue, self._audition_mode, now_ns)
+
+        rt.joystick_off_seq = 0
+        if self._joystick is not None and not self._audition_mode and isinstance(cue, LightCue):
+            self._light_cue_seq += 1
+            seq = self._light_cue_seq
+            if bool(getattr(cue, "joystick_armed", False)):
+                self._joystick.apply_cue_armed(True, cue_id=cue.id)
+            else:
+                eff_dur = effective_cue_duration_ms(cue)
+                if eff_dur <= 0:
+                    self._joystick.apply_cue_armed(False, cue_id=cue.id)
+                else:
+                    # Wait until this off-cue's duration finishes before disarming Joystick
+                    rt.joystick_off_seq = seq
 
         self._emit_state(cue.id)
         if cue.duration_ms == 0 and cue.post_wait_ms == 0 and cue.type in (

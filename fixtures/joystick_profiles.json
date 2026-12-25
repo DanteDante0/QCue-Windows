@@ -1,0 +1,256 @@
+{
+  "profiles": [
+    {
+      "id": "xbox_followspot_std",
+      "name": "Xbox Standard Followspot",
+      "description": "Left stick aims Pan/Tilt, RT scales dimmer. Only Override is premapped; assign remaining buttons in Joystick Mapping.",
+      "auto_link_profile_ids": [],
+      "control_mode": "relative",
+      "pan_axis": 0,
+      "tilt_axis": 1,
+      "trigger_dimmer_axis": 5,
+      "trigger_dimmer_invert": false,
+      "invert_pan": false,
+      "invert_tilt": false,
+      "deadzone": 0.1,
+      "travel_speed_pct": 35.0,
+      "fine_multiplier": 0.25,
+      "boost_multiplier": 2.0,
+      "response_curve": 2.2,
+      "smoothness": 0.65,
+      "mappings": [
+        {
+          "input_type": "button",
+          "input_code": "btn:6",
+          "input_label": "Back / View",
+          "action": "joystick_override",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:1",
+          "input_label": "B / Circle",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:4",
+          "input_label": "LB / L1",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:5",
+          "input_label": "RB / R1",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:3",
+          "input_label": "Y / Triangle",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:7",
+          "input_label": "Start / Menu",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:0",
+          "input_label": "A / Cross",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:2",
+          "input_label": "X / Square",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "hat",
+          "input_code": "hat:0:0,1",
+          "input_label": "D-Pad Up",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "hat",
+          "input_code": "hat:0:0,-1",
+          "input_label": "D-Pad Down",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "hat",
+          "input_code": "hat:0:1,0",
+          "input_label": "D-Pad Right",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "hat",
+          "input_code": "hat:0:-1,0",
+          "input_label": "D-Pad Left",
+          "action": "",
+          "param": ""
+        }
+      ]
+    },
+    {
+      "id": "dualsense_followspot",
+      "name": "PS5 DualSense / PS4 Spot",
+      "description": "PlayStation DualSense layout. Only Override is premapped; assign remaining buttons in Joystick Mapping.",
+      "auto_link_profile_ids": [],
+      "control_mode": "relative",
+      "pan_axis": 0,
+      "tilt_axis": 1,
+      "trigger_dimmer_axis": 5,
+      "trigger_dimmer_invert": false,
+      "invert_pan": false,
+      "invert_tilt": false,
+      "deadzone": 0.08,
+      "travel_speed_pct": 35.0,
+      "fine_multiplier": 0.25,
+      "boost_multiplier": 2.0,
+      "response_curve": 2.2,
+      "smoothness": 0.65,
+      "mappings": [
+        {
+          "input_type": "button",
+          "input_code": "btn:4",
+          "input_label": "Share / Create",
+          "action": "joystick_override",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:1",
+          "input_label": "Circle",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:9",
+          "input_label": "L1",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:10",
+          "input_label": "R1",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:3",
+          "input_label": "Triangle",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:6",
+          "input_label": "Options",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:0",
+          "input_label": "Cross",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:11",
+          "input_label": "D-Pad Up",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:12",
+          "input_label": "D-Pad Down",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:14",
+          "input_label": "D-Pad Right",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:13",
+          "input_label": "D-Pad Left",
+          "action": "",
+          "param": ""
+        }
+      ]
+    },
+    {
+      "id": "compact_spot_preset",
+      "name": "Dual-Followspot Minimal (Spot + Strobe)",
+      "description": "Streamlined spot layout for small USB gamepads. Only Override is premapped; assign remaining buttons in Joystick Mapping.",
+      "auto_link_profile_ids": [],
+      "control_mode": "relative",
+      "pan_axis": 0,
+      "tilt_axis": 1,
+      "trigger_dimmer_axis": null,
+      "trigger_dimmer_invert": false,
+      "invert_pan": false,
+      "invert_tilt": false,
+      "deadzone": 0.12,
+      "travel_speed_pct": 30.0,
+      "fine_multiplier": 0.25,
+      "boost_multiplier": 1.8,
+      "response_curve": 2.0,
+      "smoothness": 0.7,
+      "mappings": [
+        {
+          "input_type": "button",
+          "input_code": "btn:3",
+          "input_label": "Btn 3",
+          "action": "joystick_override",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:1",
+          "input_label": "Btn 1",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:0",
+          "input_label": "Btn 0",
+          "action": "",
+          "param": ""
+        },
+        {
+          "input_type": "button",
+          "input_code": "btn:2",
+          "input_label": "Btn 2",
+          "action": "",
+          "param": ""
+        }
+      ]
+    }
+  ]
+}
