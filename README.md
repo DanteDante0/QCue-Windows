@@ -2,6 +2,14 @@
 
 QCue is a live show control application built with Python, PySide6, OpenGL, and Art-Net DMX. This repository is the **Windows-native edition** of [QCue](https://github.com/DanteDante0/QCUE), featuring low-latency **WASAPI** audio playback with real-time DSP, native **Qt Multimedia** video decoding, and automatic hardware H.264 transcoding.
 
+## Screenshots
+
+### Desktop App
+![QCue Desktop App](screenshots/qcue-desktop.jpg)
+
+### Web Remote (Cue List, Cards & Mapping)
+![QCue Web Remote](screenshots/qcue-web-remote.png)
+
 ## Windows Native Architecture
 
 - **Audio Engine (`media/win_audio_backend.py`)**: Uses `sounddevice` (**Windows WASAPI**) + `ffmpeg` PCM decoding with an in-memory cache for instant repeat triggers, sample-accurate `start_time_ms` seeks, and real-time DSP (constant-power stereo pan, peaking EQ bands, HPF/LPF, compressor, delay/echo, and soft-clip safety limiting). Falls back to `PySide6.QtMultimedia` automatically if `sounddevice` is unavailable.
