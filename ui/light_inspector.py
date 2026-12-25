@@ -11,12 +11,13 @@ import re
 from typing import Any
 import uuid
 
-from PySide6.QtCore import QItemSelectionModel, QPointF, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QItemSelectionModel, QPointF, QSettings, QStringListModel, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QConicalGradient, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QCompleter,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -154,7 +155,15 @@ class FixtureProfileEditorDialog(QDialog):
         self.ch_table.setSelectionMode(QTableWidget.SingleSelection)
         root.addWidget(self.ch_table, 1)
 
+        self.save_as_new = False
+        self._original_id = str(existing_profile.get("id", "")) if existing_profile else ""
+        self._existing_ids: set[str] = set()
+
         btns = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        self.save_as_new_btn = QPushButton("Save as New Profile")
+        self.save_as_new_btn.setToolTip("Create a brand-new fixture profile without overwriting the current one")
+        btns.addButton(self.save_as_new_btn, QDialogButtonBox.ActionRole)
+        self.save_as_new_btn.clicked.connect(self._on_save_as_new)
         btns.accepted.connect(self._on_accept)
         btns.rejected.connect(self.reject)
         root.addWidget(btns)
@@ -279,12 +288,35 @@ class FixtureProfileEditorDialog(QDialog):
         if self.ch_table.rowCount() < 1:
             QMessageBox.warning(self, "No Channels", "Add at least one DMX channel.")
             return
+        self.save_as_new = False
+        self.accept()
+
+    def _on_save_as_new(self) -> None:
+        if not self.name_edit.text().strip():
+            QMessageBox.warning(self, "Invalid Name", "Please enter a Fixture Name.")
+            return
+        if self.ch_table.rowCount() < 1:
+            QMessageBox.warning(self, "No Channels", "Add at least one DMX channel.")
+            return
+        self.save_as_new = True
         self.accept()
 
     def build_profile(self) -> dict[str, Any]:
         """Build the serialized fixture personality dictionary."""
         name = self.name_edit.text().strip() or "Custom Fixture"
         pid = self.id_edit.text().strip() or _slugify(name)
+        if self.save_as_new:
+            base = _slugify(name) if (not pid or pid == self._original_id) else _slugify(pid)
+            candidate = base
+            if candidate == self._original_id or candidate in self._existing_ids:
+                if f"{base}_custom" not in self._existing_ids and f"{base}_custom" != self._original_id:
+                    candidate = f"{base}_custom"
+                else:
+                    n = 2
+                    while f"{base}_{n}" in self._existing_ids or f"{base}_{n}" == self._original_id:
+                        n += 1
+                    candidate = f"{base}_{n}"
+            pid = candidate
         channels: list[dict[str, Any]] = []
         for r in range(self.ch_table.rowCount()):
             rc = self.ch_table.cellWidget(r, 1)
@@ -488,11 +520,22 @@ class LightInspectorWidget(QWidget):
 
         patch_row1 = QHBoxLayout()
         patch_row2 = QHBoxLayout()
+        self._recent_profile_ids: list[str] = self._load_recent_profile_ids()
+        self._profile_label_to_id: dict[str, str] = {}
         self.profile_combo = QComboBox()
+        self.profile_combo.setEditable(True)
+        self.profile_combo.setInsertPolicy(QComboBox.NoInsert)
         self.profile_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.profile_combo.setMinimumContentsLength(14)
-        self.new_profile_btn = QPushButton("Custom...")
+        self.profile_combo.lineEdit().setPlaceholderText("Search fixture profiles...")
+        self._profile_completer_model = QStringListModel(self)
+        self._profile_completer = QCompleter(self._profile_completer_model, self)
+        self._profile_completer.setCaseSensitivity(Qt.CaseInsensitive)
+        self._profile_completer.setFilterMode(Qt.MatchContains)
+        self._profile_completer.setCompletionMode(QCompleter.PopupCompletion)
+        self.profile_combo.setCompleter(self._profile_completer)
         self.edit_profile_btn = QPushButton("Edit")
+        self.edit_profile_btn.setToolTip("Edit the selected fixture profile or save as a new custom profile")
         self.uni_spin = QSpinBox()
         self.uni_spin.setRange(0, 15)
         self.uni_spin.setPrefix("U")
@@ -514,7 +557,6 @@ class LightInspectorWidget(QWidget):
         self.remove_patch_btn = QPushButton("- Remove")
 
         patch_row1.addWidget(self.profile_combo, 1)
-        patch_row1.addWidget(self.new_profile_btn)
         patch_row1.addWidget(self.edit_profile_btn)
         patch_row1.addWidget(self.remove_patch_btn)
 
@@ -939,8 +981,9 @@ class LightInspectorWidget(QWidget):
         root.addWidget(right_box, 2)
 
         # Wire signals
-        self.new_profile_btn.clicked.connect(self._create_custom_profile)
         self.edit_profile_btn.clicked.connect(self._edit_current_profile)
+        self.profile_combo.activated.connect(self._on_profile_activated)
+        self._profile_completer.activated.connect(self._on_profile_completer_activated)
         self.profile_combo.currentIndexChanged.connect(lambda _i: self._compute_next_free_address())
         self.uni_spin.valueChanged.connect(lambda _v: self._compute_next_free_address())
         self.add_patch_btn.clicked.connect(self._add_patched_fixture)
@@ -1135,21 +1178,106 @@ class LightInspectorWidget(QWidget):
         s.setRange(0, 255)
         return enable_right_click_reset(s, default_value)
 
+    @staticmethod
+    def _load_recent_profile_ids() -> list[str]:
+        raw = QSettings("QCue", "ShowCue").value("recent_fixture_profiles", []) or []
+        if isinstance(raw, str):
+            raw = [raw]
+        out: list[str] = []
+        for item in raw:
+            pid = str(item).strip()
+            if pid and pid not in out:
+                out.append(pid)
+        return out[:8]
+
+    def _record_recent_profile(self, pid: str | None) -> None:
+        if not pid or pid not in self._artnet.profiles:
+            return
+        self._recent_profile_ids = [pid] + [p for p in self._recent_profile_ids if p != pid]
+        self._recent_profile_ids = self._recent_profile_ids[:8]
+        QSettings("QCue", "ShowCue").setValue("recent_fixture_profiles", self._recent_profile_ids)
+
+    def _current_profile_id(self) -> str | None:
+        pid = self.profile_combo.currentData()
+        if isinstance(pid, str) and pid in self._artnet.profiles:
+            return pid
+        text = self.profile_combo.currentText().strip()
+        mapped = self._profile_label_to_id.get(text)
+        if mapped and mapped in self._artnet.profiles:
+            return mapped
+        return None
+
+    def _on_profile_activated(self, index: int) -> None:
+        pid = self.profile_combo.itemData(index)
+        if isinstance(pid, str) and pid in self._artnet.profiles:
+            self._record_recent_profile(pid)
+            QTimer.singleShot(0, lambda p=pid: self._refresh_profile_combo(select_id=p))
+
+    def _on_profile_completer_activated(self, text: str) -> None:
+        pid = self._profile_label_to_id.get(text.strip())
+        if pid and pid in self._artnet.profiles:
+            self._record_recent_profile(pid)
+            QTimer.singleShot(0, lambda p=pid: self._refresh_profile_combo(select_id=p))
+
     def _refresh_profile_combo(self, select_id: str | None = None) -> None:
-        prev = select_id or self.profile_combo.currentData()
-        self.profile_combo.clear()
-        for pid, pdata in self._artnet.profiles.items():
-            vtag = " [VirtualDim]" if pdata.get("virtual_dimmer") else ""
-            self.profile_combo.addItem(f"{pdata.get('name', pid)}{vtag}", pid)
-        if prev:
-            idx = self.profile_combo.findData(prev)
-            if idx >= 0:
-                self.profile_combo.setCurrentIndex(idx)
+        prev = select_id or self._current_profile_id()
+        self.profile_combo.blockSignals(True)
+        try:
+            self.profile_combo.clear()
+            self._profile_label_to_id.clear()
+            model = self.profile_combo.model()
+            all_profiles = self._artnet.profiles
+            completer_labels: list[str] = []
+
+            def _label_for(pid: str, pdata: dict[str, Any]) -> str:
+                vtag = " [VirtualDim]" if pdata.get("virtual_dimmer") else ""
+                return f"{pdata.get('name', pid)}{vtag}"
+
+            def _add_header(text: str) -> None:
+                self.profile_combo.addItem(text, None)
+                item = model.item(self.profile_combo.count() - 1) if hasattr(model, "item") else None
+                if item is not None:
+                    item.setEnabled(False)
+                    item.setSelectable(False)
+                    item.setForeground(QColor("#8b95a5"))
+
+            recent = [pid for pid in self._recent_profile_ids if pid in all_profiles]
+            recent_set = set(recent)
+
+            if recent:
+                _add_header("── Recently Used ──")
+                for pid in recent:
+                    lbl = _label_for(pid, all_profiles[pid])
+                    self.profile_combo.addItem(lbl, pid)
+                    self._profile_label_to_id[lbl] = pid
+                    completer_labels.append(lbl)
+                _add_header("── All Profiles ──")
+
+            for pid, pdata in all_profiles.items():
+                if pid in recent_set:
+                    continue
+                lbl = _label_for(pid, pdata)
+                self.profile_combo.addItem(lbl, pid)
+                self._profile_label_to_id[lbl] = pid
+                completer_labels.append(lbl)
+
+            self._profile_completer_model.setStringList(completer_labels)
+
+            target_idx = self.profile_combo.findData(prev) if prev else -1
+            if target_idx < 0:
+                for i in range(self.profile_combo.count()):
+                    if isinstance(self.profile_combo.itemData(i), str):
+                        target_idx = i
+                        break
+            if target_idx >= 0:
+                self.profile_combo.setCurrentIndex(target_idx)
+                self.profile_combo.setEditText(self.profile_combo.itemText(target_idx))
+        finally:
+            self.profile_combo.blockSignals(False)
 
     def set_locked(self, locked: bool) -> None:
         self._locked = bool(locked)
         for w in (
-            self.new_profile_btn,
             self.edit_profile_btn,
             self.add_patch_btn,
             self.remove_patch_btn,
@@ -1675,29 +1803,21 @@ class LightInspectorWidget(QWidget):
         self.update_chase_btn.setEnabled(False)
         self.update_chase_requested.emit(self._chase_cue)
 
-    def _create_custom_profile(self) -> None:
-        if self._locked:
-            return
-        dlg = FixtureProfileEditorDialog(existing_profile=None, parent=self)
-        if dlg.exec() == QDialog.Accepted:
-            profile = dlg.build_profile()
-            self._artnet.register_profile(profile, persist=True)
-            self._refresh_profile_combo(select_id=profile["id"])
-            self.show_modified.emit()
-
     def _edit_current_profile(self) -> None:
         if self._locked:
             return
-        pid = self.profile_combo.currentData()
-        existing = self._artnet.profiles.get(pid)
+        pid = self._current_profile_id()
+        existing = self._artnet.profiles.get(pid) if pid else None
         if not existing:
             return
         dlg = FixtureProfileEditorDialog(existing_profile=existing, parent=self)
+        dlg._existing_ids = set(self._artnet.profiles.keys())
         if dlg.exec() == QDialog.Accepted:
             profile = dlg.build_profile()
             self._artnet.register_profile(profile, persist=True)
             if self._show is not None:
                 self._artnet.configure_from_show(self._show)
+            self._record_recent_profile(profile["id"])
             self._refresh_profile_combo(select_id=profile["id"])
             self._on_patch_selection_changed()
             self.show_modified.emit()
@@ -2136,7 +2256,7 @@ class LightInspectorWidget(QWidget):
         if self._show is None:
             return
         uni = self.uni_spin.value()
-        pid = self.profile_combo.currentData()
+        pid = self._current_profile_id()
         fp = int(self._artnet.profiles.get(pid, {}).get("footprint", 1)) if pid else 1
         free_addr = self._find_next_free_dmx(uni, fp)
         self.addr_spin.blockSignals(True)
@@ -2150,7 +2270,10 @@ class LightInspectorWidget(QWidget):
     def _add_patched_fixture(self) -> None:
         if self._show is None or self._locked:
             return
-        pid = self.profile_combo.currentData()
+        pid = self._current_profile_id()
+        if not pid:
+            return
+        self._record_recent_profile(pid)
         uni = self.uni_spin.value()
         fp = max(1, int(self._artnet.profiles.get(pid, {}).get("footprint", 1))) if pid else 1
         qty = self.qty_spin.value() if hasattr(self, "qty_spin") else 1
@@ -2202,6 +2325,7 @@ class LightInspectorWidget(QWidget):
             if hasattr(self, "qty_spin"):
                 self.qty_spin.setValue(1)
             self._artnet.configure_from_show(self._show)
+            self._refresh_profile_combo(select_id=pid)
             self._refresh_patch_table()
             self._compute_next_free_address()
             self.show_modified.emit()
