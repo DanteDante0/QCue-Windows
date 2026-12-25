@@ -31,6 +31,7 @@ _INDEX_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="dark">
 <title>QCue Web Remote</title>
 <style>
   :root {
@@ -142,6 +143,36 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     min-height: 36px;
   }
   .section-header.collapsed { border-bottom: none; }
+  .section-header-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .panel-drag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 30px;
+    border-radius: 5px;
+    color: #8b95a5;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    flex-shrink: 0;
+    font-size: 16px;
+    letter-spacing: -1px;
+  }
+  .panel-drag:hover { background: #262e3a; color: #e8eef8; }
+  .panel-drag:active { cursor: grabbing; color: var(--accent); }
+  .section.dragging {
+    opacity: 0.92;
+    border-color: var(--accent);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    position: relative;
+    z-index: 20;
+  }
   .section-arrow {
     font-size: 26px;
     line-height: 1;
@@ -472,11 +503,14 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     <button class="btn btn-stop" id="stopBtn">Stop [Esc]</button>
   </div>
 
-  <main>
+  <main id="panelContainer">
     <!-- Cue List (default open) -->
-    <section class="section">
+    <section class="section" data-panel="cues">
       <div class="section-header" id="cueToggle">
-        <span>Cue List</span>
+        <span class="section-header-left">
+          <span class="panel-drag" data-drag-panel="cues" title="Drag to reorder panel" aria-label="Reorder Cue List panel">⋮⋮</span>
+          <span>Cue List</span>
+        </span>
         <span class="section-arrow" id="cueArrow">▾</span>
       </div>
       <div class="section-body" id="cueBody">
@@ -487,9 +521,12 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     </section>
 
     <!-- Cards View (collapsible, starts collapsed) -->
-    <section class="section">
+    <section class="section" data-panel="cards">
       <div class="section-header collapsed" id="cardsToggle">
-        <span>Cards</span>
+        <span class="section-header-left">
+          <span class="panel-drag" data-drag-panel="cards" title="Drag to reorder panel" aria-label="Reorder Cards panel">⋮⋮</span>
+          <span>Cards</span>
+        </span>
         <span class="section-arrow" id="cardsArrow">▸</span>
       </div>
       <div class="section-body hidden" id="cardsBody">
@@ -498,9 +535,12 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     </section>
 
     <!-- Mapping View (collapsible, starts collapsed) -->
-    <section class="section">
+    <section class="section" data-panel="mapping">
       <div class="section-header collapsed" id="mappingToggle">
-        <span>Mapping</span>
+        <span class="section-header-left">
+          <span class="panel-drag" data-drag-panel="mapping" title="Drag to reorder panel" aria-label="Reorder Mapping panel">⋮⋮</span>
+          <span>Mapping</span>
+        </span>
         <span class="section-arrow" id="mappingArrow">▸</span>
       </div>
       <div class="section-body hidden" id="mappingBody">
@@ -588,24 +628,167 @@ function recordFailure(reason, forceImmediate = false) {
   }
 }
 
-function toggleSection(headerId, bodyId, arrowId, onExpand) {
+const PANEL_META = {
+  cues: { header: 'cueToggle', body: 'cueBody', arrow: 'cueArrow' },
+  cards: { header: 'cardsToggle', body: 'cardsBody', arrow: 'cardsArrow' },
+  mapping: { header: 'mappingToggle', body: 'mappingBody', arrow: 'mappingArrow' },
+};
+const DEFAULT_PANEL_ORDER = ['cues', 'cards', 'mapping'];
+let currentLayout = {
+  order: [...DEFAULT_PANEL_ORDER],
+  expanded: { cues: true, cards: false, mapping: false },
+};
+let panelDrag = null; // { panelId, section, pointerId, startOrder }
+let layoutDirtyUntil = 0;
+
+function currentDomPanelOrder() {
+  const mainEl = $('panelContainer');
+  if (!mainEl) return [...DEFAULT_PANEL_ORDER];
+  return Array.from(mainEl.querySelectorAll('section.section[data-panel]')).map(s => s.dataset.panel);
+}
+
+function setSectionExpanded(panelId, expanded, triggerOnExpand = true) {
+  const meta = PANEL_META[panelId];
+  if (!meta) return;
+  const h = $(meta.header), b = $(meta.body), a = $(meta.arrow);
+  if (!h || !b || !a) return;
+  const hidden = !expanded;
+  const wasHidden = b.classList.contains('hidden');
+  b.classList.toggle('hidden', hidden);
+  h.classList.toggle('collapsed', hidden);
+  a.textContent = hidden ? '▸' : '▾';
+  if (!hidden && wasHidden && triggerOnExpand) {
+    if (panelId === 'cards') {
+      document.querySelectorAll('#cardsGrid .card-btn').forEach(btn => {
+        const lbl = btn.querySelector('.card-label');
+        if (lbl) fitCardText(btn, lbl);
+      });
+    } else if (panelId === 'mapping' && lastState && lastState.mapping) {
+      renderMapping(lastState.mapping);
+    }
+  }
+}
+
+function savePanelLayout(patch) {
+  layoutDirtyUntil = Date.now() + 2000;
+  if (patch.order) currentLayout.order = [...patch.order];
+  if (patch.expanded) currentLayout.expanded = { ...currentLayout.expanded, ...patch.expanded };
+  if (!isConnected) return;
+  fetchWithTimeout('/api/layout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  }, 2000).then(async (res) => {
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.panel_layout) {
+        currentLayout = {
+          order: [...(data.panel_layout.order || DEFAULT_PANEL_ORDER)],
+          expanded: { ...(data.panel_layout.expanded || currentLayout.expanded) },
+        };
+      }
+    }
+  }).catch(() => {});
+}
+
+function applyPanelLayout(layout) {
+  if (!layout || panelDrag || Date.now() < layoutDirtyUntil) return;
+  const mainEl = $('panelContainer');
+  if (mainEl && Array.isArray(layout.order) && layout.order.length) {
+    const domOrder = currentDomPanelOrder();
+    if (domOrder.join(',') !== layout.order.join(',')) {
+      for (const id of layout.order) {
+        const sec = mainEl.querySelector(`section.section[data-panel="${CSS.escape(id)}"]`);
+        if (sec) mainEl.appendChild(sec);
+      }
+    }
+    currentLayout.order = [...layout.order];
+  }
+  if (layout.expanded && typeof layout.expanded === 'object') {
+    for (const id of DEFAULT_PANEL_ORDER) {
+      if (typeof layout.expanded[id] === 'boolean') {
+        currentLayout.expanded[id] = layout.expanded[id];
+        setSectionExpanded(id, layout.expanded[id], true);
+      }
+    }
+  }
+}
+
+function toggleSection(panelId, headerId, bodyId, arrowId, onExpand) {
   const h = $(headerId), b = $(bodyId), a = $(arrowId);
-  h.addEventListener('click', () => {
+  h.addEventListener('click', (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest('.panel-drag')) return;
     const hidden = b.classList.toggle('hidden');
     h.classList.toggle('collapsed', hidden);
     a.textContent = hidden ? '▸' : '▾';
-    if (!hidden && onExpand) onExpand();
+    const expanded = !hidden;
+    if (expanded && onExpand) onExpand();
+    savePanelLayout({ expanded: { [panelId]: expanded } });
   });
 }
-toggleSection('cueToggle', 'cueBody', 'cueArrow');
-toggleSection('cardsToggle', 'cardsBody', 'cardsArrow', () => {
+toggleSection('cues', 'cueToggle', 'cueBody', 'cueArrow');
+toggleSection('cards', 'cardsToggle', 'cardsBody', 'cardsArrow', () => {
   document.querySelectorAll('#cardsGrid .card-btn').forEach(btn => {
     const lbl = btn.querySelector('.card-label');
     if (lbl) fitCardText(btn, lbl);
   });
 });
-toggleSection('mappingToggle', 'mappingBody', 'mappingArrow', () => {
+toggleSection('mapping', 'mappingToggle', 'mappingBody', 'mappingArrow', () => {
   if (lastState && lastState.mapping) renderMapping(lastState.mapping);
+});
+
+// Panel drag-and-drop reordering via left-side handle (mouse + touch)
+document.querySelectorAll('.panel-drag[data-drag-panel]').forEach(handle => {
+  handle.addEventListener('click', (ev) => ev.stopPropagation());
+  handle.addEventListener('pointerdown', (ev) => {
+    const panelId = handle.dataset.dragPanel;
+    const section = handle.closest('section.section');
+    if (!panelId || !section) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    handle.setPointerCapture(ev.pointerId);
+    panelDrag = {
+      panelId,
+      section,
+      handle,
+      pointerId: ev.pointerId,
+      startOrder: currentDomPanelOrder().join(','),
+    };
+    section.classList.add('dragging');
+  });
+  handle.addEventListener('pointermove', (ev) => {
+    if (!panelDrag || ev.pointerId !== panelDrag.pointerId) return;
+    ev.preventDefault();
+    const mainEl = $('panelContainer');
+    if (!mainEl) return;
+    const siblings = Array.from(mainEl.querySelectorAll('section.section[data-panel]')).filter(s => s !== panelDrag.section);
+    let inserted = false;
+    for (const sib of siblings) {
+      const rect = sib.getBoundingClientRect();
+      if (ev.clientY < rect.top + rect.height * 0.5) {
+        if (panelDrag.section.nextElementSibling !== sib) {
+          mainEl.insertBefore(panelDrag.section, sib);
+        }
+        inserted = true;
+        break;
+      }
+    }
+    if (!inserted && mainEl.lastElementChild !== panelDrag.section) {
+      mainEl.appendChild(panelDrag.section);
+    }
+  });
+  function endPanelDrag(ev) {
+    if (!panelDrag || (ev && ev.pointerId !== panelDrag.pointerId)) return;
+    panelDrag.section.classList.remove('dragging');
+    const newOrder = currentDomPanelOrder();
+    const changed = newOrder.join(',') !== panelDrag.startOrder;
+    panelDrag = null;
+    if (changed) {
+      savePanelLayout({ order: newOrder });
+    }
+  }
+  handle.addEventListener('pointerup', endPanelDrag);
+  handle.addEventListener('pointercancel', endPanelDrag);
 });
 
 async function fetchWithTimeout(url, options, timeoutMs = 2000) {
@@ -705,6 +888,7 @@ function render(state) {
   lastStateAt = performance.now();
   const mainEl = document.querySelector('main');
   const savedScrollTop = mainEl ? mainEl.scrollTop : 0;
+  if (state.panel_layout) applyPanelLayout(state.panel_layout);
   $('showName').textContent = state.show_name || 'QCue Web Remote';
   $('pauseBtn').textContent = state.paused ? 'Resume [P]' : 'Pause [P]';
 
@@ -1272,8 +1456,32 @@ setInterval(() => {
 """
 
 
+DEFAULT_PANEL_ORDER = ("cues", "cards", "mapping")
+DEFAULT_PANEL_EXPANDED = {"cues": True, "cards": False, "mapping": False}
+
+
+def normalize_panel_layout(raw: Any) -> dict[str, Any]:
+    """Validate and normalize Web Remote panel order and expanded flags."""
+    order: list[str] = []
+    if isinstance(raw, dict) and isinstance(raw.get("order"), list):
+        for item in raw["order"]:
+            key = str(item).strip().lower()
+            if key in DEFAULT_PANEL_ORDER and key not in order:
+                order.append(key)
+    for key in DEFAULT_PANEL_ORDER:
+        if key not in order:
+            order.append(key)
+
+    expanded = dict(DEFAULT_PANEL_EXPANDED)
+    if isinstance(raw, dict) and isinstance(raw.get("expanded"), dict):
+        for key in DEFAULT_PANEL_ORDER:
+            if key in raw["expanded"]:
+                expanded[key] = bool(raw["expanded"][key])
+    return {"order": order, "expanded": expanded}
+
+
 class WebRemoteServer:
-    """Background HTTP server exposing QCue transport, cue list, and cards to the LAN."""
+    """Background HTTP server exposing QCue transport, cue list, cards, and mapping to the LAN."""
 
     def __init__(
         self,
@@ -1281,13 +1489,44 @@ class WebRemoteServer:
         host: str = "0.0.0.0",
         port: int = 7777,
         on_mapping_changed: Callable[[str], None] | None = None,
+        panel_layout: dict[str, Any] | None = None,
+        on_layout_changed: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self._engine = engine
         self.host = host
         self.port = port
         self._on_mapping_changed = on_mapping_changed
+        self._on_layout_changed = on_layout_changed
+        self._layout_lock = threading.Lock()
+        self._panel_layout = normalize_panel_layout(panel_layout)
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+
+    def get_panel_layout(self) -> dict[str, Any]:
+        with self._layout_lock:
+            return {
+                "order": list(self._panel_layout["order"]),
+                "expanded": dict(self._panel_layout["expanded"]),
+            }
+
+    def update_panel_layout(self, patch: dict[str, Any]) -> dict[str, Any]:
+        with self._layout_lock:
+            merged: dict[str, Any] = {
+                "order": list(self._panel_layout["order"]),
+                "expanded": dict(self._panel_layout["expanded"]),
+            }
+            if isinstance(patch.get("order"), list):
+                merged["order"] = patch["order"]
+            if isinstance(patch.get("expanded"), dict):
+                merged["expanded"].update(patch["expanded"])
+            self._panel_layout = normalize_panel_layout(merged)
+            snapshot = {
+                "order": list(self._panel_layout["order"]),
+                "expanded": dict(self._panel_layout["expanded"]),
+            }
+        if self._on_layout_changed is not None:
+            self._on_layout_changed(snapshot)
+        return snapshot
 
     @property
     def is_running(self) -> bool:
@@ -1402,6 +1641,7 @@ class WebRemoteServer:
                 "test_pattern": bool(video.test_pattern) if video is not None else False,
                 "surfaces": surfaces_out,
             },
+            "panel_layout": self.get_panel_layout(),
         }
 
     def _toggle_pause_resume(self) -> None:
@@ -1519,6 +1759,9 @@ class WebRemoteServer:
                     if server._on_mapping_changed is not None:
                         server._on_mapping_changed("point")
                     self._send_json({"ok": True})
+                elif path == "/api/layout":
+                    layout = server.update_panel_layout(body if isinstance(body, dict) else {})
+                    self._send_json({"ok": True, "panel_layout": layout})
                 elif path == "/api/mapping/reset":
                     surf_id = str(body.get("surface_id", "")).strip()
                     surf = next(

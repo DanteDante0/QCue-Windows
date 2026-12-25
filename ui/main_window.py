@@ -916,6 +916,7 @@ class ShowCueMainWindow(QMainWindow):
     _transcode_finished = Signal(bool, str, str, object)  # ok, out_path, msg, target_cue
     _visual_cue_triggered = Signal(str)  # cue_id (thread-safe stage window open)
     _web_mapping_changed = Signal(str)  # reason: "test_pattern" | "point" | "reset"
+    _web_layout_changed = Signal(object)  # normalized panel_layout dict
 
     def __init__(
         self,
@@ -1279,10 +1280,22 @@ class ShowCueMainWindow(QMainWindow):
 
         default_port = int(getattr(self.engine.show.settings, "web_remote_port", 7777) or 7777)
         self._web_mapping_changed.connect(self._on_web_mapping_changed)
+        self._web_layout_changed.connect(self._on_web_layout_changed)
+        saved_wr_layout: dict[str, Any] | None = None
+        raw_wr_layout = QSettings("QCue", "ShowCue").value("web_remote_panel_layout", "")
+        if isinstance(raw_wr_layout, str) and raw_wr_layout.strip():
+            try:
+                parsed = json.loads(raw_wr_layout)
+                if isinstance(parsed, dict):
+                    saved_wr_layout = parsed
+            except json.JSONDecodeError:
+                saved_wr_layout = None
         self.web_remote = WebRemoteServer(
             self.engine,
             port=default_port,
             on_mapping_changed=self._web_mapping_changed.emit,
+            panel_layout=saved_wr_layout,
+            on_layout_changed=self._web_layout_changed.emit,
         )
         self.web_remote_url_label = QLabel()
         self.web_remote_url_label.setTextFormat(Qt.RichText)
@@ -3237,6 +3250,10 @@ class ShowCueMainWindow(QMainWindow):
     def _on_web_remote_port_changed(self, port: int) -> None:
         self.engine.show.settings.web_remote_port = int(port)
         self._restart_web_remote(int(port))
+
+    def _on_web_layout_changed(self, layout: object) -> None:
+        if isinstance(layout, dict):
+            QSettings("QCue", "ShowCue").setValue("web_remote_panel_layout", json.dumps(layout))
 
     def _add_selected_cues_to_cards(self) -> None:
         cues = self._selected_cues()
