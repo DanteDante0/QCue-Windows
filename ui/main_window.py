@@ -787,6 +787,14 @@ class ShowSettingsDialog(QDialog):
         self.def_aud_gain.setRange(-55, 24)
         self.def_aud_gain.setSuffix(" dB")
         self.def_aud_gain.setValue(int(round(show.settings.default_audio_gain_db)))
+        self.def_aud_fade_in = QSpinBox()
+        self.def_aud_fade_in.setRange(0, 60000)
+        self.def_aud_fade_in.setSuffix(" ms")
+        self.def_aud_fade_in.setValue(int(show.settings.default_audio_fade_in_ms))
+        self.def_aud_fade_out = QSpinBox()
+        self.def_aud_fade_out.setRange(0, 60000)
+        self.def_aud_fade_out.setSuffix(" ms")
+        self.def_aud_fade_out.setValue(int(show.settings.default_audio_fade_out_ms))
         self.def_follow = QComboBox()
         self.def_follow.addItems(["none", "auto_continue", "auto_follow"])
         self.def_follow.setCurrentText(show.settings.default_follow_mode)
@@ -801,11 +809,13 @@ class ShowSettingsDialog(QDialog):
         def_l.addRow("Default Fade Video Opacity:", self.def_fade_op)
         def_l.addRow("", self.def_fade_stop)
         def_l.addRow("Default Audio Gain:", self.def_aud_gain)
+        def_l.addRow("Default Audio Fade In:", self.def_aud_fade_in)
+        def_l.addRow("Default Audio Fade Out:", self.def_aud_fade_out)
         def_l.addRow("Default Light Fade:", self.def_light_fade)
         def_l.addRow("Fallback Follow Mode:", self.def_follow)
 
         self.follow_by_type_combos: dict[str, QComboBox] = {}
-        for ctype in ("audio", "video", "image", "text", "light", "group", "fade", "start", "stop", "load", "goto", "devamp", "wait", "osc", "memo"):
+        for ctype in ("audio", "video", "image", "text", "light", "chase", "group", "fade", "start", "stop", "load", "goto", "devamp", "wait", "osc", "memo"):
             cb = QComboBox()
             cb.addItems(["none", "auto_continue", "auto_follow"])
             cb.setCurrentText(show.settings.default_follow_by_type.get(ctype, show.settings.default_follow_mode))
@@ -815,15 +825,10 @@ class ShowSettingsDialog(QDialog):
         tabs.addTab(def_scroll, "Per-Cue Defaults")
 
         root_l.addWidget(tabs, 1)
-        btns = QDialogButtonBox(QDialogButtonBox.Apply | QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        btns.button(QDialogButtonBox.Apply).clicked.connect(self._on_apply_clicked)
-        btns.accepted.connect(self._on_ok_clicked)
+        btns = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        btns.button(QDialogButtonBox.Save).clicked.connect(self._on_ok_clicked)
         btns.rejected.connect(self.close)
         root_l.addWidget(btns)
-
-    def _on_apply_clicked(self) -> None:
-        self.apply()
-        self.settings_applied.emit()
 
     def _on_ok_clicked(self) -> None:
         self.apply()
@@ -853,6 +858,8 @@ class ShowSettingsDialog(QDialog):
         self._show.settings.default_fade_video_opacity = self.def_fade_op.value() / 100.0
         self._show.settings.default_fade_stop = self.def_fade_stop.isChecked()
         self._show.settings.default_audio_gain_db = float(self.def_aud_gain.value())
+        self._show.settings.default_audio_fade_in_ms = self.def_aud_fade_in.value()
+        self._show.settings.default_audio_fade_out_ms = self.def_aud_fade_out.value()
         self._show.settings.default_follow_mode = self.def_follow.currentText()
         self._show.settings.default_light_fade_ms = self.def_light_fade.value()
         for ctype, cb in self.follow_by_type_combos.items():
@@ -1073,6 +1080,7 @@ class ShowCueMainWindow(QMainWindow):
         self.artnet_led.setToolTip("Cumulative 40Hz Art-Net DMX packets transmitted")
         self.artnet_led.setStyleSheet("color: #50C878; font-weight: 700;")
         self.spacebar_led = QLabel("SPACEBAR ARMED")
+        self.spacebar_led.setToolTip("Press Esc to exit text input and re-arm Spacebar")
         self.spacebar_led.setStyleSheet(
             "background-color: #1E5631; color: #E6ECE8; padding: 3px 8px; border-radius: 3px; font-weight: 700;"
         )
@@ -1082,10 +1090,16 @@ class ShowCueMainWindow(QMainWindow):
         self.toggle_inspector_btn.setToolTip("Quick hide/show bottom inspector panel")
         self.toggle_inspector_btn.toggled.connect(self._toggle_inspector_panel)
         bar_h = self.toggle_inspector_btn.sizeHint().height()
+        armed_w = self.spacebar_led.sizeHint().width()
+        self.spacebar_led.setText("TEXT INPUT")
+        text_w = self.spacebar_led.sizeHint().width()
+        self.spacebar_led.setText("SPACEBAR ARMED")
+        self.spacebar_led.setFixedWidth(max(armed_w, text_w))
         self.spacebar_led.setFixedHeight(bar_h)
         self.spacebar_led.setAlignment(Qt.AlignCenter)
         self.artnet_led.setFixedHeight(bar_h)
-        self.artnet_led.setAlignment(Qt.AlignCenter)
+        self.artnet_led.setFixedWidth(170)
+        self.artnet_led.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
         tb_row1.setAlignment(Qt.AlignBottom)
         for w in (
@@ -2922,7 +2936,7 @@ class ShowCueMainWindow(QMainWindow):
                 "background-color: #1E5631; color: #E6ECE8; padding: 3px 8px; border-radius: 3px; font-weight: 700;"
             )
         else:
-            self.spacebar_led.setText("TEXT INPUT (Esc=Stop)")
+            self.spacebar_led.setText("TEXT INPUT")
             self.spacebar_led.setStyleSheet(
                 "background-color: #6B4C11; color: #E6ECE8; padding: 3px 8px; border-radius: 3px; font-weight: 700;"
             )
@@ -3429,10 +3443,15 @@ class ShowCueMainWindow(QMainWindow):
             stem = self.engine.show.unique_cue_name(p.stem)
 
             if kind == "audio":
+                st = self.engine.show.settings
                 cue = AudioCue(
                     number=num,
                     name=stem,
                     file_path=self._stored_media_path(p),
+                    gain_db=st.default_audio_gain_db,
+                    fade_in_ms=st.default_audio_fade_in_ms,
+                    fade_out_ms=st.default_audio_fade_out_ms,
+                    follow_mode=st.default_follow_by_type.get("audio", st.default_follow_mode),
                 )
                 extract_peaks_async(p, lambda wf, c=cue: self._on_dropped_audio_peaks(c, wf), project_root=project_root)
             elif kind == "image":
@@ -3448,11 +3467,13 @@ class ShowCueMainWindow(QMainWindow):
                             img_path = out_p
                         else:
                             QMessageBox.warning(self, "Image Resize Failed", msg)
+                st = self.engine.show.settings
                 cue = ImageCue(
                     number=num,
                     name=stem,
                     file_path=self._stored_media_path(img_path),
                     surface_id=default_surf,
+                    follow_mode=st.default_follow_by_type.get("image", st.default_follow_mode),
                 )
             elif kind == "video":
                 probe = probe_media(p)
@@ -3460,6 +3481,7 @@ class ShowCueMainWindow(QMainWindow):
                     choice = self._prompt_incompatible_codec(p.name, probe.reason)
                     if choice == "cancel":
                         continue
+                    st = self.engine.show.settings
                     cue = VideoCue(
                         number=num,
                         name=stem,
@@ -3467,6 +3489,7 @@ class ShowCueMainWindow(QMainWindow):
                         duration_ms=probe.duration_ms,
                         end_time_ms=probe.duration_ms,
                         surface_id=default_surf,
+                        follow_mode=st.default_follow_by_type.get("video", st.default_follow_mode),
                     )
                     self.undo_stack.push(InsertCueCommand(self.cue_model, self.engine, cue, row))
                     row += 1
@@ -3481,6 +3504,7 @@ class ShowCueMainWindow(QMainWindow):
                         continue
                     if choice == "resize":
                         resize_res = target_res
+                st = self.engine.show.settings
                 cue = VideoCue(
                     number=num,
                     name=stem,
@@ -3488,6 +3512,7 @@ class ShowCueMainWindow(QMainWindow):
                     duration_ms=probe.duration_ms,
                     end_time_ms=probe.duration_ms,
                     surface_id=default_surf,
+                    follow_mode=st.default_follow_by_type.get("video", st.default_follow_mode),
                 )
                 if resize_res is not None:
                     self.undo_stack.push(InsertCueCommand(self.cue_model, self.engine, cue, row))
@@ -3725,6 +3750,7 @@ class ShowCueMainWindow(QMainWindow):
             cue.fade_out_ms = st.default_audio_fade_out_ms
         elif isinstance(cue, LightCue):
             cue.fade_time_ms = st.default_light_fade_ms
+            cue.duration_ms = st.default_light_fade_ms
         if cue_type in ("start", "fade", "devamp", "load", "stop", "goto") and sel is not None:
             cue.target_cue_id = sel.id
         insert_idx = len(self.engine.show.cues)
@@ -4026,18 +4052,19 @@ class ShowCueMainWindow(QMainWindow):
         num = self.engine.show.next_cue_number()
         u = self.engine.show.unique_cue_name
         cue_name = u(custom_name) if custom_name.strip() else u(f"Light Cue {num or 'New'}")
+        st = self.engine.show.settings
+        eff_fade = int(fade_ms) if int(fade_ms) > 0 else int(st.default_light_fade_ms)
         cue = LightCue(
             number=num,
             name=cue_name,
-            fade_time_ms=int(fade_ms),
+            fade_time_ms=eff_fade,
             fade_curve=str(fade_curve or "linear"),
-            duration_ms=int(fade_ms),
+            duration_ms=eff_fade,
             fixture_states=copy.deepcopy(fixture_states),
         )
         matched_color = getattr(self.light_inspector, "last_recorded_row_color", None)
         if matched_color:
             cue.row_color = matched_color
-        st = self.engine.show.settings
         cue.follow_mode = st.default_follow_by_type.get("light", st.default_follow_mode)
         sel = self._selected_cue()
         insert_pos = len(self.engine.show.cues)
