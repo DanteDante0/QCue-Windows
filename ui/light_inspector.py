@@ -548,9 +548,9 @@ class LightInspectorWidget(QWidget):
         self.edit_profile_btn = QPushButton("Edit")
         self.edit_profile_btn.setToolTip("Edit the selected fixture profile or save as a new custom profile")
         self.uni_spin = QSpinBox()
-        self.uni_spin.setRange(0, 15)
+        self.uni_spin.setRange(0, 32767)
         self.uni_spin.setPrefix("U")
-        self.uni_spin.setFixedWidth(75)
+        self.uni_spin.setFixedWidth(88)
         self.addr_spin = QSpinBox()
         self.addr_spin.setRange(1, 512)
         self.addr_spin.setPrefix("DMX ")
@@ -615,9 +615,11 @@ class LightInspectorWidget(QWidget):
         self.patch_table.verticalHeader().setVisible(False)
         hdr = self.patch_table.horizontalHeader()
         hdr.setSectionResizeMode(QHeaderView.Stretch)
-        for col, w_px in ((0, 40), (3, 44), (4, 48)):
+        for col, w_px in ((0, 40), (3, 64), (4, 48)):
             hdr.setSectionResizeMode(col, QHeaderView.Fixed)
             hdr.resizeSection(col, w_px)
+        hdr.setSectionResizeMode(5, QHeaderView.Interactive)
+        hdr.resizeSection(5, 91)
         self.patch_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.patch_table.setSelectionMode(QTableWidget.ExtendedSelection)
         self.patch_table.setMinimumWidth(220)
@@ -2072,7 +2074,7 @@ class LightInspectorWidget(QWidget):
                 item.setText(fx.label)
             elif c == 3:
                 try:
-                    new_uni = max(0, min(15, int(item.text().strip())))
+                    new_uni = max(0, min(32767, int(item.text().strip())))
                 except ValueError:
                     new_uni = fx.universe
                 if new_uni != fx.universe:
