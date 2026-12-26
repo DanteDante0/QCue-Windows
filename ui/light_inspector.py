@@ -114,13 +114,6 @@ class FixtureProfileEditorDialog(QDialog):
         if self._editing_existing:
             self.id_edit.setReadOnly(True)
 
-        self.virtual_dim_chk = make_toggle_button(
-            "Virtual Dimmer (No hardware dimmer; scale RGB/color channels)"
-        )
-        self.virtual_dim_chk.setChecked(
-            bool(existing_profile.get("virtual_dimmer", False)) if existing_profile else True
-        )
-
         tpl_row = QHBoxLayout()
         self.template_combo = QComboBox()
         self.template_combo.addItems(list(FIXTURE_TEMPLATES.keys()))
@@ -130,7 +123,6 @@ class FixtureProfileEditorDialog(QDialog):
 
         form.addRow("Fixture Name:", self.name_edit)
         form.addRow("Profile ID:", self.id_edit)
-        form.addRow("Virtual Dimmer:", self.virtual_dim_chk)
         if not self._editing_existing:
             form.addRow("Starter Template:", tpl_row)
         root.addLayout(form)
@@ -191,8 +183,7 @@ class FixtureProfileEditorDialog(QDialog):
 
     def _apply_template(self) -> None:
         name = self.template_combo.currentText()
-        vdim, chans = FIXTURE_TEMPLATES[name]
-        self.virtual_dim_chk.setChecked(vdim)
+        _vdim, chans = FIXTURE_TEMPLATES[name]
         self.ch_table.setRowCount(0)
         for role, label, dval in chans:
             self.append_channel(role, label, dval)
@@ -330,7 +321,7 @@ class FixtureProfileEditorDialog(QDialog):
             "id": pid,
             "name": name,
             "footprint": len(channels),
-            "virtual_dimmer": bool(self.virtual_dim_chk.isChecked()),
+            "virtual_dimmer": False,
             "channels": channels,
         }
 
@@ -655,19 +646,17 @@ class LightInspectorWidget(QWidget):
         patch_layout.addLayout(patch_io_row)
 
         gm_row = QHBoxLayout()
-        self.locate_btn = QPushButton("Locate / Highlight")
+        self.locate_btn = QPushButton("Locate")
         self.locate_btn.setCheckable(True)
         self.gm_label = QLabel("Grand Master: 100%")
+        self.gm_label.setFixedWidth(self.gm_label.fontMetrics().horizontalAdvance("Grand Master: 100%") + 8)
         self.gm_slider = QSlider(Qt.Horizontal)
         self.gm_slider.setRange(0, 100)
         self.gm_slider.setValue(100)
         enable_right_click_reset(self.gm_slider, 100)
-        self.popout_btn = QPushButton("Pop-Out Window")
-        self.popout_btn.setToolTip("Open spacious external window for available fixtures, groups, export & update cue")
         gm_row.addWidget(self.locate_btn)
         gm_row.addWidget(self.gm_label)
         gm_row.addWidget(self.gm_slider, 1)
-        gm_row.addWidget(self.popout_btn)
         patch_layout.addLayout(gm_row)
         # Tab A (Left, Default): Fixture Groups (Groups list + Assigned Members + 1-click Checkable Membership)
         grp_tab = QWidget()
@@ -695,19 +684,11 @@ class LightInspectorWidget(QWidget):
         grp_left.addWidget(self.groups_list, 1)
         grp_left.addLayout(grp_btns)
 
-        grp_right = QVBoxLayout()
-        self.group_members_label = QLabel("Assigned Fixtures:")
-        self.group_members_list = QListWidget()
-        self.group_members_list.setMinimumWidth(120)
-        self.group_members_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.group_members_list.setToolTip("Click or Cmd/Shift-click fixtures to select and adjust them individually")
-        grp_right.addWidget(self.group_members_label)
-        grp_right.addWidget(self.group_members_list, 1)
-
         grp_check_col = QVBoxLayout()
-        grp_check_col.addWidget(QLabel("Membership:"))
+        self.group_membership_label = QLabel("Membership:")
+        grp_check_col.addWidget(self.group_membership_label)
         self.group_checklist = QListWidget()
-        self.group_checklist.setMinimumWidth(95)
+        self.group_checklist.setMinimumWidth(140)
         self.group_checklist.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.group_checklist.setToolTip(
             "Check/uncheck to edit group membership; click a row to select & adjust that fixture individually"
@@ -715,8 +696,7 @@ class LightInspectorWidget(QWidget):
         grp_check_col.addWidget(self.group_checklist, 1)
 
         grp_main.addLayout(grp_left, 0)
-        grp_main.addLayout(grp_right, 2)
-        grp_main.addLayout(grp_check_col, 2)
+        grp_main.addLayout(grp_check_col, 1)
         self.left_tabs = left_tabs
         left_tabs.addTab(grp_tab, "Fixture Groups")
         left_tabs.addTab(patch_tab, "Patch Fixtures")
@@ -1048,11 +1028,11 @@ class LightInspectorWidget(QWidget):
         self.remove_patch_btn.clicked.connect(self._remove_selected_fixtures)
         self.patch_table.itemSelectionChanged.connect(self._on_patch_selection_changed)
         self.patch_table.itemChanged.connect(self._on_patch_item_changed)
+        self.patch_table.cellDoubleClicked.connect(self._on_patch_cell_double_clicked)
 
         self.groups_list.currentRowChanged.connect(lambda _r: self._refresh_group_members())
         self.groups_list.itemClicked.connect(lambda _it: self._select_group_fixtures())
         self.groups_list.itemChanged.connect(self._on_group_item_changed)
-        self.group_members_list.itemSelectionChanged.connect(self._on_group_member_selection_changed)
         self.add_zone_btn.clicked.connect(self._add_zone_preset)
         self.update_zone_btn.clicked.connect(self._update_zone_preset)
         self.rename_zone_btn.clicked.connect(self._rename_zone_preset)
@@ -1087,8 +1067,6 @@ class LightInspectorWidget(QWidget):
         self.quick_new_grp_btn.clicked.connect(self._create_group)
         self.group_checklist.itemChanged.connect(self._on_group_checklist_changed)
         self.group_checklist.itemSelectionChanged.connect(self._on_group_checklist_selection_changed)
-        self.popout_btn.clicked.connect(self._open_fixtures_groups_window)
-        self._popout_dlg: FixturesGroupsDialog | None = None
 
         self.locate_btn.toggled.connect(self._on_locate_toggled)
         self.gm_slider.valueChanged.connect(self._on_grand_master_changed)
@@ -1299,8 +1277,7 @@ class LightInspectorWidget(QWidget):
             completer_labels: list[str] = []
 
             def _label_for(pid: str, pdata: dict[str, Any]) -> str:
-                vtag = " [VirtualDim]" if pdata.get("virtual_dimmer") else ""
-                return f"{pdata.get('name', pid)}{vtag}"
+                return f"{pdata.get('name', pid)}"
 
             def _add_header(text: str) -> None:
                 self.profile_combo.addItem(text, None)
@@ -1957,11 +1934,10 @@ class LightInspectorWidget(QWidget):
         self.update_chase_btn.setEnabled(False)
         self.update_chase_requested.emit(self._chase_cue)
 
-    def _edit_current_profile(self) -> None:
-        if self._locked:
+    def _open_profile_editor_for_id(self, pid: str) -> None:
+        if self._locked or not pid:
             return
-        pid = self._current_profile_id()
-        existing = self._artnet.profiles.get(pid) if pid else None
+        existing = self._artnet.profiles.get(pid)
         if not existing:
             return
         dlg = FixtureProfileEditorDialog(existing_profile=existing, parent=self)
@@ -1973,8 +1949,23 @@ class LightInspectorWidget(QWidget):
                 self._artnet.configure_from_show(self._show)
             self._record_recent_profile(profile["id"])
             self._refresh_profile_combo(select_id=profile["id"])
+            self._refresh_patch_table()
             self._on_patch_selection_changed()
+            self._compute_next_free_address()
             self.show_modified.emit()
+
+    def _on_patch_cell_double_clicked(self, row: int, col: int) -> None:
+        if self._show is None or self._locked or col != 2:
+            return
+        if 0 <= row < len(self._show.patch):
+            self._open_profile_editor_for_id(self._show.patch[row].profile_id)
+
+    def _edit_current_profile(self) -> None:
+        if self._locked:
+            return
+        pid = self._current_profile_id()
+        if pid:
+            self._open_profile_editor_for_id(pid)
 
     def _fixture_groups_for_channel(self, channel_num: int) -> str:
         if self._show is None:
@@ -2081,7 +2072,7 @@ class LightInspectorWidget(QWidget):
                 item.setText(fx.label)
             elif c == 3:
                 try:
-                    new_uni = max(1, min(16, int(item.text().strip())))
+                    new_uni = max(0, min(15, int(item.text().strip())))
                 except ValueError:
                     new_uni = fx.universe
                 if new_uni != fx.universe:
@@ -2142,31 +2133,25 @@ class LightInspectorWidget(QWidget):
         return next((g for g in self._show.fixture_groups if g.id == gid), None)
 
     def _refresh_group_members(self) -> None:
-        self.group_members_list.blockSignals(True)
-        self.group_members_list.clear()
         self.group_checklist.blockSignals(True)
         self.group_checklist.clear()
         grp = self._current_group()
         if grp is None or self._show is None:
-            self.group_members_label.setText("Assigned Fixtures: (select a group)")
-            self.group_members_list.blockSignals(False)
+            self.group_membership_label.setText("Membership: (select a group)")
             self.group_checklist.blockSignals(False)
             return
-        self.group_members_label.setText(f"Assigned to '{grp.name}' ({len(grp.channel_nums)}):")
-        patch_map = {fx.channel_num: fx for fx in self._show.patch}
-        for ch_num in grp.channel_nums:
-            fx = patch_map.get(ch_num)
-            text = f"Ch {ch_num} — {fx.label} ({fx.profile_id})" if fx else f"Ch {ch_num} (Unpatched)"
-            item = QListWidgetItem(text)
-            item.setData(Qt.UserRole, ch_num)
-            if ch_num in self._selected_channels:
-                item.setSelected(True)
-            self.group_members_list.addItem(item)
-        self.group_members_list.blockSignals(False)
+        self.group_membership_label.setText(f"Membership — '{grp.name}' ({len(grp.channel_nums)}):")
 
         # Populate 1-click checkable membership list for ALL patched fixtures
         for fx in self._show.patch:
-            chk_item = QListWidgetItem(f"Ch {fx.channel_num}: {fx.label}")
+            prof = self._artnet.profiles.get(fx.profile_id)
+            prof_name = str(prof.get("name", fx.profile_id)) if prof else fx.profile_id
+            fp = int(prof.get("footprint", len(prof.get("channels", [])))) if prof else 0
+            has_fp_in_name = bool(fp > 0 and re.search(rf"\b{fp}\s*-?\s*ch\b", prof_name, re.I))
+            fp_txt = f", {fp}ch" if (fp > 0 and not has_fp_in_name) else ""
+            chk_item = QListWidgetItem(
+                f"{fx.label} (Ch {fx.channel_num} • U{fx.universe}.{fx.dmx_address} • {prof_name}{fp_txt})"
+            )
             chk_item.setFlags(chk_item.flags() | Qt.ItemIsUserCheckable)
             chk_item.setCheckState(Qt.Checked if fx.channel_num in grp.channel_nums else Qt.Unchecked)
             chk_item.setData(Qt.UserRole, fx.channel_num)
@@ -2278,17 +2263,6 @@ class LightInspectorWidget(QWidget):
         self._refresh_patch_table()
         self.show_modified.emit()
 
-    def _remove_member_from_group(self) -> None:
-        grp = self._current_group()
-        item = self.group_members_list.currentItem()
-        if grp is None or item is None or self._locked:
-            return
-        ch_num = item.data(Qt.UserRole)
-        grp.channel_nums = [c for c in grp.channel_nums if c != ch_num]
-        self._refresh_groups(select_group_id=grp.id)
-        self._refresh_patch_table()
-        self.show_modified.emit()
-
     def _select_patch_channels(self, ch_nums: list[int] | set[int]) -> None:
         if self._show is None or not ch_nums:
             return
@@ -2310,13 +2284,6 @@ class LightInspectorWidget(QWidget):
         if grp is None or self._show is None or not grp.channel_nums:
             return
         self._select_patch_channels(grp.channel_nums)
-
-    def _on_group_member_selection_changed(self) -> None:
-        if self._show is None:
-            return
-        ch_nums = [int(it.data(Qt.UserRole)) for it in self.group_members_list.selectedItems()]
-        if ch_nums:
-            self._select_patch_channels(ch_nums)
 
     def _refresh_zones(self) -> None:
         while self.zone_row.count():
@@ -2526,11 +2493,6 @@ class LightInspectorWidget(QWidget):
             self._show.patch[r].channel_num for r in rows if 0 <= r < len(self._show.patch)
         ]
         sel_set = set(self._selected_channels)
-        self.group_members_list.blockSignals(True)
-        for i in range(self.group_members_list.count()):
-            it = self.group_members_list.item(i)
-            it.setSelected(int(it.data(Qt.UserRole)) in sel_set)
-        self.group_members_list.blockSignals(False)
         self.group_checklist.blockSignals(True)
         for i in range(self.group_checklist.count()):
             it = self.group_checklist.item(i)
@@ -3081,14 +3043,6 @@ class LightInspectorWidget(QWidget):
         self.update_cue_btn.setEnabled(False)
         self.update_cue_requested.emit(self._cue)
 
-    def _open_fixtures_groups_window(self) -> None:
-        if self._popout_dlg is None:
-            self._popout_dlg = FixturesGroupsDialog(self, self)
-        self._popout_dlg.refresh()
-        self._popout_dlg.show()
-        self._popout_dlg.raise_()
-        self._popout_dlg.activateWindow()
-
     def update_current_cue_from_controls(self) -> bool:
         """Explicitly commit current slider/wheel/pad values into the selected LightCue."""
         if self._cue is None or self._locked:
@@ -3227,102 +3181,3 @@ class LightInspectorWidget(QWidget):
                 self.import_patch_and_groups(path)
             except Exception as exc:
                 QMessageBox.warning(self, "Import Patch Failed", str(exc))
-
-
-class FixturesGroupsDialog(QDialog):
-    """Spacious external window for reading/selecting Available Fixtures & Groups, Export, and Update Cue."""
-
-    def __init__(self, inspector: LightInspectorWidget, parent=None) -> None:
-        super().__init__(parent)
-        self._inspector = inspector
-        self.setWindowTitle("Available Fixtures & Groups")
-        self.resize(680, 440)
-
-        root = QVBoxLayout(self)
-        cols = QHBoxLayout()
-
-        # Left: Available Fixtures table
-        fx_box = QGroupBox("Available Patched Fixtures")
-        fx_l = QVBoxLayout(fx_box)
-        self.fx_table = QTableWidget(0, 5)
-        self.fx_table.setHorizontalHeaderLabels(["Ch", "Label", "Profile", "Addr", "Groups"])
-        self.fx_table.verticalHeader().setVisible(False)
-        self.fx_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.fx_table.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.fx_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        fx_l.addWidget(self.fx_table, 1)
-        cols.addWidget(fx_box, 3)
-
-        # Right: Available Groups list + members
-        grp_box = QGroupBox("Fixture Groups")
-        grp_l = QVBoxLayout(grp_box)
-        self.grp_list = QListWidget()
-        grp_l.addWidget(self.grp_list, 1)
-        cols.addWidget(grp_box, 2)
-
-        root.addLayout(cols, 1)
-
-        # Bottom action buttons: Update Cue | Export | Refresh | Close
-        btns = QHBoxLayout()
-        self.update_cue_btn = QPushButton("Update Cue")
-        self.update_cue_btn.setToolTip("Write current live dimmer/color/effect controls into the active LightCue")
-        self.export_btn = QPushButton("Export Fixtures & Groups...")
-        self.refresh_btn = QPushButton("Refresh")
-        self.close_btn = QPushButton("Close")
-        for b in (self.update_cue_btn, self.export_btn, self.refresh_btn, self.close_btn):
-            btns.addWidget(b)
-        btns.addStretch(1)
-        root.addLayout(btns)
-
-        self.fx_table.itemSelectionChanged.connect(self._on_fx_selected)
-        self.grp_list.itemClicked.connect(self._on_group_clicked)
-        self.update_cue_btn.clicked.connect(self._on_update_cue)
-        self.export_btn.clicked.connect(self._on_export)
-        self.refresh_btn.clicked.connect(self.refresh)
-        self.close_btn.clicked.connect(self.close)
-
-    def refresh(self) -> None:
-        show = self._inspector._show
-        self.fx_table.setRowCount(0)
-        self.grp_list.clear()
-        if show is None:
-            return
-        self.fx_table.setRowCount(len(show.patch))
-        for r, fx in enumerate(show.patch):
-            self.fx_table.setItem(r, 0, QTableWidgetItem(str(fx.channel_num)))
-            self.fx_table.setItem(r, 1, QTableWidgetItem(fx.label))
-            self.fx_table.setItem(r, 2, QTableWidgetItem(fx.profile_id))
-            self.fx_table.setItem(r, 3, QTableWidgetItem(f"U{fx.universe}.{fx.dmx_address}"))
-            self.fx_table.setItem(r, 4, QTableWidgetItem(self._inspector._fixture_groups_for_channel(fx.channel_num)))
-        for grp in show.fixture_groups:
-            item = QListWidgetItem(f"{grp.name} ({len(grp.channel_nums)} fixtures)")
-            item.setData(Qt.UserRole, grp.id)
-            self.grp_list.addItem(item)
-
-    def _on_fx_selected(self) -> None:
-        rows = {idx.row() for idx in self.fx_table.selectionModel().selectedRows()}
-        self._inspector.patch_table.blockSignals(True)
-        self._inspector.patch_table.clearSelection()
-        for r in rows:
-            self._inspector.patch_table.selectRow(r)
-        self._inspector.patch_table.blockSignals(False)
-        self._inspector._on_patch_selection_changed()
-
-    def _on_group_clicked(self, item: QListWidgetItem) -> None:
-        gid = item.data(Qt.UserRole)
-        for i in range(self._inspector.groups_list.count()):
-            if self._inspector.groups_list.item(i).data(Qt.UserRole) == gid:
-                self._inspector.groups_list.setCurrentRow(i)
-                self._inspector._select_group_fixtures()
-                break
-
-    def _on_update_cue(self) -> None:
-        if self._inspector.update_current_cue_from_controls():
-            self.refresh()
-        else:
-            QMessageBox.information(self, "Update Cue", "Select an unlocked Light Cue first.")
-
-    def _on_export(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Export Fixtures & Groups", "lighting_patch.json", "JSON (*.json)")
-        if path:
-            self._inspector.export_patch_and_groups(path)
