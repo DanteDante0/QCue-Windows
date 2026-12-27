@@ -90,6 +90,25 @@ def _slugify(text: str) -> str:
     return slug or f"custom_{uuid.uuid4().hex[:6]}"
 
 
+_CH_COUNT_RE = re.compile(r"(?:\(\s*\d+\s*-?\s*ch\s*\)|\[\s*\d+\s*-?\s*ch\s*\]|\b\d+\s*-?\s*ch\b)", re.IGNORECASE)
+
+
+def _strip_channel_count(name: str) -> str:
+    """Remove any embedded '(Nch)' / '[Nch]' / 'Nch' / 'N-ch' token from a fixture profile label."""
+    cleaned = _CH_COUNT_RE.sub("", name or "")
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" -–—·•,()[]")
+    return cleaned.strip() or (name or "").strip()
+
+
+def _format_profile_label(pid: str, pdata: dict[str, Any] | None) -> str:
+    """Format fixture profile name suffixed with its actual channel count (without duplicates)."""
+    if not pdata:
+        return pid
+    ch_count = len(pdata.get("channels") or []) or int(pdata.get("footprint") or 0)
+    base = _strip_channel_count(str(pdata.get("name") or pid))
+    return f"{base} ({ch_count}ch)" if ch_count > 0 else base
+
+
 class FixtureProfileEditorDialog(QDialog):
     """Dialog to create or edit custom DMX fixture personalities and assign channels."""
 
@@ -107,8 +126,8 @@ class FixtureProfileEditorDialog(QDialog):
 
         # Metadata form
         form = QFormLayout()
-        self.name_edit = QLineEdit(existing_profile.get("name", "") if existing_profile else "")
-        self.name_edit.setPlaceholderText("e.g. Chauvet SlimPAR RGB + Strobe/Sound (5ch)")
+        self.name_edit = QLineEdit(_strip_channel_count(existing_profile.get("name", "")) if existing_profile else "")
+        self.name_edit.setPlaceholderText("e.g. Chauvet SlimPAR RGB + Strobe/Sound")
         self.id_edit = QLineEdit(existing_profile.get("id", "") if existing_profile else "")
         self.id_edit.setPlaceholderText("auto-generated if blank")
         if self._editing_existing:
@@ -294,7 +313,7 @@ class FixtureProfileEditorDialog(QDialog):
 
     def build_profile(self) -> dict[str, Any]:
         """Build the serialized fixture personality dictionary."""
-        name = self.name_edit.text().strip() or "Custom Fixture"
+        name = _strip_channel_count(self.name_edit.text().strip()) or "Custom Fixture"
         pid = self.id_edit.text().strip() or _slugify(name)
         if self.save_as_new:
             base = _slugify(name) if (not pid or pid == self._original_id) else _slugify(pid)
@@ -554,17 +573,18 @@ class LightInspectorWidget(QWidget):
         self.addr_spin = QSpinBox()
         self.addr_spin.setRange(1, 512)
         self.addr_spin.setPrefix("DMX ")
-        self.addr_spin.setFixedWidth(86)
+        self.addr_spin.setFixedWidth(104)
         self.qty_spin = QSpinBox()
-        self.qty_spin.setRange(1, 64)
+        self.qty_spin.setRange(1, 99)
         self.qty_spin.setValue(1)
         self.qty_spin.setPrefix("×")
         self.qty_spin.setFixedWidth(75)
-        self.qty_spin.setToolTip("Number of fixtures to add at once")
+        self.qty_spin.setToolTip("Number of fixtures to add at once (1–99)")
         self.label_edit = QLineEdit()
         self.label_edit.setPlaceholderText("Fixture Label")
-        self.label_edit.setMaximumWidth(140)
+        self.label_edit.setMaximumWidth(120)
         self.add_patch_btn = QPushButton("+ Add Fixture")
+        self.add_patch_btn.setStyleSheet("padding: 3px 6px;")
         self.remove_patch_btn = QPushButton("- Remove")
 
         patch_row1.addWidget(self.profile_combo, 1)
@@ -1279,7 +1299,7 @@ class LightInspectorWidget(QWidget):
             completer_labels: list[str] = []
 
             def _label_for(pid: str, pdata: dict[str, Any]) -> str:
-                return f"{pdata.get('name', pid)}"
+                return _format_profile_label(pid, pdata)
 
             def _add_header(text: str) -> None:
                 self.profile_combo.addItem(text, None)
@@ -2036,7 +2056,8 @@ class LightInspectorWidget(QWidget):
             for r, fx in enumerate(self._show.patch):
                 ch_item = QTableWidgetItem(str(fx.channel_num))
                 ch_item.setFlags(ch_item.flags() & ~Qt.ItemIsEditable)
-                prof_item = QTableWidgetItem(fx.profile_id)
+                prof = self._artnet.profiles.get(fx.profile_id)
+                prof_item = QTableWidgetItem(_format_profile_label(fx.profile_id, prof))
                 prof_item.setFlags(prof_item.flags() & ~Qt.ItemIsEditable)
                 grp_item = QTableWidgetItem(self._fixture_groups_for_channel(fx.channel_num))
                 grp_item.setFlags(grp_item.flags() & ~Qt.ItemIsEditable)
@@ -2078,8 +2099,21 @@ class LightInspectorWidget(QWidget):
                 except ValueError:
                     new_uni = fx.universe
                 if new_uni != fx.universe:
-                    fx.universe = new_uni
-                    changed = True
+                    fp = self._profile_footprint(fx.profile_id)
+                    conflict = self._find_patch_conflict(new_uni, fx.dmx_address, fp, ignore_channel=fx.channel_num)
+                    if conflict is not None:
+                        c_fp = self._profile_footprint(conflict.profile_id)
+                        item.setText(str(fx.universe))
+                        QMessageBox.warning(
+                            self,
+                            "DMX Address Conflict",
+                            f"Cannot move '{fx.label}' to U{new_uni}.{fx.dmx_address} ({fp} ch):\n"
+                            f"Overlaps with '{conflict.label}' (Ch {conflict.channel_num}) at "
+                            f"U{conflict.universe}.{conflict.dmx_address}–{conflict.dmx_address + c_fp - 1}.",
+                        )
+                    else:
+                        fx.universe = new_uni
+                        changed = True
                 item.setText(str(fx.universe))
             elif c == 4:
                 try:
@@ -2087,8 +2121,30 @@ class LightInspectorWidget(QWidget):
                 except ValueError:
                     new_addr = fx.dmx_address
                 if new_addr != fx.dmx_address:
-                    fx.dmx_address = new_addr
-                    changed = True
+                    fp = self._profile_footprint(fx.profile_id)
+                    if new_addr + fp - 1 > 512:
+                        item.setText(str(fx.dmx_address))
+                        QMessageBox.warning(
+                            self,
+                            "DMX Address Out of Range",
+                            f"'{fx.label}' needs {fp} channels — address {new_addr} exceeds DMX 512 "
+                            f"(max start address is {513 - fp}).",
+                        )
+                    else:
+                        conflict = self._find_patch_conflict(fx.universe, new_addr, fp, ignore_channel=fx.channel_num)
+                        if conflict is not None:
+                            c_fp = self._profile_footprint(conflict.profile_id)
+                            item.setText(str(fx.dmx_address))
+                            QMessageBox.warning(
+                                self,
+                                "DMX Address Conflict",
+                                f"Cannot move '{fx.label}' to U{fx.universe}.{new_addr}–{new_addr + fp - 1}:\n"
+                                f"Overlaps with '{conflict.label}' (Ch {conflict.channel_num}) at "
+                                f"U{conflict.universe}.{conflict.dmx_address}–{conflict.dmx_address + c_fp - 1}.",
+                            )
+                        else:
+                            fx.dmx_address = new_addr
+                            changed = True
                 item.setText(str(fx.dmx_address))
         finally:
             self.patch_table.blockSignals(False)
@@ -2147,12 +2203,9 @@ class LightInspectorWidget(QWidget):
         # Populate 1-click checkable membership list for ALL patched fixtures
         for fx in self._show.patch:
             prof = self._artnet.profiles.get(fx.profile_id)
-            prof_name = str(prof.get("name", fx.profile_id)) if prof else fx.profile_id
-            fp = int(prof.get("footprint", len(prof.get("channels", [])))) if prof else 0
-            has_fp_in_name = bool(fp > 0 and re.search(rf"\b{fp}\s*-?\s*ch\b", prof_name, re.I))
-            fp_txt = f", {fp}ch" if (fp > 0 and not has_fp_in_name) else ""
+            prof_disp = _format_profile_label(fx.profile_id, prof)
             chk_item = QListWidgetItem(
-                f"{fx.label} (Ch {fx.channel_num} • U{fx.universe}.{fx.dmx_address} • {prof_name}{fp_txt})"
+                f"{fx.label} (Ch {fx.channel_num} • U{fx.universe}.{fx.dmx_address} • {prof_disp})"
             )
             chk_item.setFlags(chk_item.flags() | Qt.ItemIsUserCheckable)
             chk_item.setCheckState(Qt.Checked if fx.channel_num in grp.channel_nums else Qt.Unchecked)
@@ -2364,6 +2417,31 @@ class LightInspectorWidget(QWidget):
         self._refresh_zones()
         self.show_modified.emit()
 
+    def _profile_footprint(self, profile_id: str) -> int:
+        prof = self._artnet.profiles.get(profile_id)
+        if not prof:
+            return 1
+        return max(1, len(prof.get("channels") or []) or int(prof.get("footprint") or 1))
+
+    def _find_patch_conflict(
+        self, uni: int, addr: int, footprint: int, ignore_channel: int | None = None
+    ) -> PatchedFixture | None:
+        if self._show is None:
+            return None
+        fp = max(1, int(footprint))
+        end_addr = addr + fp - 1
+        for other in self._show.patch:
+            if ignore_channel is not None and other.channel_num == ignore_channel:
+                continue
+            if other.universe != uni:
+                continue
+            o_fp = self._profile_footprint(other.profile_id)
+            o_start = other.dmx_address
+            o_end = o_start + o_fp - 1
+            if not (end_addr < o_start or addr > o_end):
+                return other
+        return None
+
     def _find_next_free_dmx(self, uni: int, footprint: int, start_from: int = 1) -> int | None:
         if self._show is None:
             return None
@@ -2371,7 +2449,7 @@ class LightInspectorWidget(QWidget):
         occupied: set[int] = set()
         for fx in self._show.patch:
             if fx.universe == uni:
-                fx_fp = max(1, int(self._artnet.profiles.get(fx.profile_id, {}).get("footprint", 1)))
+                fx_fp = self._profile_footprint(fx.profile_id)
                 for ch in range(fx.dmx_address, min(513, fx.dmx_address + fx_fp)):
                     occupied.add(ch)
         for addr in range(max(1, start_from), 513 - fp + 1):
@@ -2384,7 +2462,7 @@ class LightInspectorWidget(QWidget):
             return
         uni = self.uni_spin.value()
         pid = self._current_profile_id()
-        fp = int(self._artnet.profiles.get(pid, {}).get("footprint", 1)) if pid else 1
+        fp = self._profile_footprint(pid) if pid else 1
         free_addr = self._find_next_free_dmx(uni, fp)
         self.addr_spin.blockSignals(True)
         self.addr_spin.setValue(free_addr if free_addr is not None else 1)
@@ -2402,8 +2480,23 @@ class LightInspectorWidget(QWidget):
             return
         self._record_recent_profile(pid)
         uni = self.uni_spin.value()
-        fp = max(1, int(self._artnet.profiles.get(pid, {}).get("footprint", 1))) if pid else 1
+        fp = self._profile_footprint(pid) if pid else 1
         qty = self.qty_spin.value() if hasattr(self, "qty_spin") else 1
+        addr_offset = fp
+        if qty > 1:
+            addr_offset, ok = QInputDialog.getInt(
+                self,
+                "Batch Fixture Address Offset",
+                f"DMX address offset between {qty} fixtures (footprint: {fp} ch):\n"
+                f"Example: 10 patches at 1, 11, 21, …\n"
+                f"Values smaller than the footprint automatically skip occupied channels.",
+                10,
+                1,
+                512,
+                1,
+            )
+            if not ok:
+                return
         base_label = self.label_edit.text().strip()
         next_ch = max((fx.channel_num for fx in self._show.patch), default=0) + 1
         req_addr = self.addr_spin.value()
@@ -2427,7 +2520,7 @@ class LightInspectorWidget(QWidget):
                         break
                     addr = found
             else:
-                found = self._find_next_free_dmx(uni, fp, start_from=req_addr + fp)
+                found = self._find_next_free_dmx(uni, fp, start_from=req_addr + addr_offset)
                 if found is None:
                     found = self._find_next_free_dmx(uni, fp)
                 if found is None:

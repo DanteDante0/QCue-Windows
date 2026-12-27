@@ -2903,6 +2903,7 @@ class ShowCueMainWindow(QMainWindow):
                     self.cue_table.setFocus(Qt.OtherFocusReason)
                     return True
                 if isinstance(fw, QLineEdit):
+                    fw.returnPressed.emit()
                     fw.editingFinished.emit()
                     fw.clearFocus()
                     self.cue_table.setFocus(Qt.OtherFocusReason)
@@ -3910,7 +3911,7 @@ class ShowCueMainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "About QCue for Windows",
-            "<b>QCue for Windows</b> (v0.1.5)<br><br>"
+            "<b>QCue for Windows</b> (v0.1.6)<br><br>"
             "Live show control with native WASAPI audio DSP, Qt Multimedia video &amp; projection mapping, "
             "40 Hz Art-Net DMX lighting, Followspot / Joystick control, OSC/MIDI, and LAN Web Remote.<br><br>"
             "License: GNU General Public License v3.0 (GPL-3.0-or-later)<br>"
