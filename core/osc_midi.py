@@ -154,10 +154,38 @@ class OscMidiBridge:
                     engine.load_cue(cue.id)
             return
 
+        # Special LX triggers: /special/<name_or_index>[/toggle|on|off|start|stop]
+        if len(parts) in (2, 3) and parts[0].lower() == "special":
+            target = parts[1].strip()
+            action = parts[2].strip().lower() if len(parts) == 3 else "toggle"
+            specials = list(getattr(engine.show, "special_lx_cues", []) or [])
+            sp = None
+            if target.isdigit():
+                idx = int(target) - 1
+                if 0 <= idx < len(specials):
+                    sp = specials[idx]
+            if sp is None:
+                t_low = target.lower()
+                sp = next(
+                    (s for s in specials if s.id == target or s.name.strip().lower() == t_low),
+                    None,
+                )
+            if sp is not None:
+                if action in ("on", "start"):
+                    engine.activate_special_lx(sp.id, source="osc")
+                elif action in ("off", "stop"):
+                    engine.deactivate_special_lx(sp.id, source="osc")
+                else:
+                    engine.toggle_special_lx(sp.id, source="osc")
+            return
+
         # Custom cue.osc_trigger matching
         for cue in engine.show.cues:
             if cue.osc_trigger and cue.osc_trigger.strip() == addr:
                 engine.trigger_out_of_band(cue.id, source="osc")
+        for sp in getattr(engine.show, "special_lx_cues", []) or []:
+            if sp.osc_trigger and sp.osc_trigger.strip() == addr:
+                engine.toggle_special_lx(sp.id, source="osc")
 
     def _dispatch_midi(self, engine: Any, msg: Any) -> None:
         if isinstance(msg, dict):
@@ -197,6 +225,17 @@ class OscMidiBridge:
                 engine.trigger_out_of_band(cue.id, source="midi")
             elif mtype == "control_change" and trig.get("control") == cc:
                 engine.trigger_out_of_band(cue.id, source="midi")
+
+        for sp in getattr(engine.show, "special_lx_cues", []) or []:
+            trig = sp.midi_trigger
+            if not trig:
+                continue
+            if trig.get("channel") is not None and trig.get("channel") != ch:
+                continue
+            if mtype == "note_on" and vel > 0 and trig.get("note") == note:
+                engine.toggle_special_lx(sp.id, source="midi")
+            elif mtype == "control_change" and trig.get("control") == cc:
+                engine.toggle_special_lx(sp.id, source="midi")
 
 
 def send_osc_message(host: str, port: int, address: str, *args: Any) -> bool:

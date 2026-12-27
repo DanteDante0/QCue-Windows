@@ -220,6 +220,8 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     cursor: default;
   }
   .card-btn.running { background: var(--running); border-color: #3fb950; }
+  .card-btn.special-idle { background: #3d3220; border-color: #8f7240; }
+  .card-btn.special-active { background: #1f6f3b; border-color: #3fb950; box-shadow: 0 0 10px rgba(63,185,80,0.45); }
   .card-btn.paused { background: var(--paused); border-color: #e3a230; }
   .card-btn.missing { background: #3a2626; border-color: #8c4646; color: #f0b0b0; }
 
@@ -1222,10 +1224,32 @@ function render(state) {
       btn.className = 'card-btn';
       const lbl = document.createElement('span');
       lbl.className = 'card-label';
-      if (!s || !s.cue_number) {
+      if (!s || (!s.cue_number && !s.special_id)) {
         btn.classList.add('empty');
         lbl.textContent = '—';
         btn.disabled = true;
+      } else if (s.is_special) {
+        const title = s.label || s.cue_name || 'Missing Special';
+        const isActive = s.state === 'active';
+        lbl.textContent = `${isActive ? '★ ON' : '★ SPECIAL'}\n${title}`;
+        if (!s.cue_id) {
+          btn.classList.add('missing');
+          btn.disabled = true;
+        } else {
+          if (s.color && /^#[0-9a-f]{6}$/i.test(s.color)) {
+            btn.style.backgroundColor = s.color;
+            btn.style.color = isLightHex(s.color) ? '#111111' : '#f2f5f9';
+            btn.style.borderColor = s.color;
+          }
+          if (isActive) {
+            btn.classList.add('special-active');
+            btn.style.borderColor = '#3fb950';
+            btn.style.borderWidth = '2px';
+          } else {
+            btn.classList.add('special-idle');
+          }
+          btn.addEventListener('click', () => post('/api/trigger', { cue_id: s.cue_id }));
+        }
       } else {
         const title = s.label || s.cue_name || 'Missing Cue';
         lbl.textContent = `Q${s.cue_number}\n${title}`;
@@ -2176,16 +2200,38 @@ class WebRemoteServer:
                 }
             )
 
+        specials_by_id = {sp.id: sp for sp in getattr(show, "special_lx_cues", [])}
+        active_special_ids = set(self._engine.active_special_lx_ids())
         cfg = show.cards_grid if isinstance(show.cards_grid, dict) else {}
         slots_out: list[dict[str, Any]] = []
         for slot in cfg.get("slots", []):
             try:
+                sp_id = str(slot.get("special_id", "")).strip()
+                if sp_id:
+                    sp = specials_by_id.get(sp_id)
+                    slots_out.append(
+                        {
+                            "row": int(slot["row"]),
+                            "col": int(slot["col"]),
+                            "is_special": True,
+                            "special_id": sp_id,
+                            "cue_number": "",
+                            "label": str(slot.get("label", "")).strip(),
+                            "color": str(slot.get("color", "")).strip(),
+                            "cue_id": sp.id if sp is not None else None,
+                            "cue_name": sp.name if sp is not None else "",
+                            "state": ("active" if sp.id in active_special_ids else "idle") if sp is not None else "missing",
+                        }
+                    )
+                    continue
                 num = str(slot.get("cue_number", "")).strip()
                 match = by_number.get(num)
                 slots_out.append(
                     {
                         "row": int(slot["row"]),
                         "col": int(slot["col"]),
+                        "is_special": False,
+                        "special_id": "",
                         "cue_number": num,
                         "label": str(slot.get("label", "")).strip(),
                         "color": str(slot.get("color", "")).strip(),

@@ -118,7 +118,7 @@ HELP_TOPICS: list[dict[str, Any]] = [
 <h1>Transport &amp; Safety</h1>
 <ul>
   <li><b>GO [<kbd>Space</kbd>]</b> — Fires the current standby cue. Includes a configurable debounce countdown (<b>go_debounce_ms</b>) to prevent accidental double-triggers.</li>
-  <li><b>STOP [<kbd>Esc</kbd>]</b> — Smoothly fades out active cues using the show's panic fade time. <b>Double-tap <kbd>Esc</kbd></b> for an immediate hard blackout.</li>
+  <li><b>STOP [<kbd>Esc</kbd>]</b> — Smoothly fades out active cues using the show's panic fade time. <b>Double-tap <kbd>Esc</kbd></b> follows the <b>Double-Esc Lights</b> setting in <b>File → Show Settings…</b> (<b>Ignore Lights</b> by default, or <b>Blackout Lights</b>).</li>
   <li><b>Audition</b> — Runs cues locally for previewing without sending live stage output.</li>
   <li><b>Blackout [<kbd>Ctrl+B</kbd>]</b> — Toggles live stage blackout.</li>
   <li><b>Show Lock [<kbd>Ctrl+L</kbd>]</b> — Locks editing so accidental clicks or drags cannot alter your show during a live performance.</li>
@@ -215,6 +215,22 @@ HELP_TOPICS: list[dict[str, Any]] = [
   <li><b>Match Color Toggle</b> — Next to <b>● Record Cue</b> (ON by default). Mirrors the color wheel onto newly recorded Light Cues' cuelist row color.</li>
   <li><b>Locate &amp; Grand Master</b> — <b>Locate</b> highlights selected fixtures at full; <b>Grand Master</b> scales total output (fixed-width label prevents jitter).</li>
   <li><b>Cue Transitions</b> — Firing a Light or Chase cue automatically clears stale manual live overrides so cuelist transitions play back cleanly.</li>
+</ul>
+""",
+    },
+    {
+        "id": "special_lx",
+        "title": "Special LX Overlays",
+        "keywords": "special lx overlay toggle house lights spotlight persist blackout panic stop hotkey card web remote osc midi active cues",
+        "html": """
+<h1>Special LX Overlays</h1>
+<p><b>Special LX</b> cues are independent, latching lighting overlays ideal for house lights, work lights, or a solo spotlight that you want to toggle on top of your main show without disturbing the current Light Cue.</p>
+<ul>
+  <li><b>Create / Update</b> — In <b>Lighting</b>, select fixtures (in <b>Patch Fixtures</b> or <b>Fixture Groups</b>) or a group (in <b>Groups</b>), dial in their values, and right-click to choose <b>Create Special LX…</b> or <b>Add to Special LX ▸</b>. Updating an active Special applies live immediately.</li>
+  <li><b>Specials Inspector Tab</b> — Displays a centered card with editable <b>Name</b>, <b>Duration (ms)</b> (used for both fade-in and fade-out), inline <b>Hotkey</b>, and a <b>State</b> toggle button (<code>● ON</code> / <code>OFF</code>). Right-click a row to <b>Toggle ON / OFF</b>, <b>Add to Cards</b>, <b>Set Hotkey…</b>, <b>Set Color…</b>, or <b>Remove Special</b>.</li>
+  <li><b>Layering &amp; Safety</b> — Special LX cues are not triggered by <b>GO [<kbd>Space</kbd>]</b>, persist across normal Light Cues, and ignore <b>Stop [<kbd>Esc</kbd>]</b>, <b>Panic</b>, <b>Blackout [<kbd>Ctrl+B</kbd>]</b>, and <b>Grand Master</b>. Multiple Specials run independently; overlapping fixtures use <b>LTP (last-triggered wins)</b> and fade back to any other active Special before returning to the underlying Light Cue.</li>
+  <li><b>Active Cues Override</b> — Active Specials appear in <b>Active / Running Cues</b> as <code>★ &lt;name&gt; [SPL]</code> with a <code>×</code> button to toggle them off manually.</li>
+  <li><b>Cards, Web Remote &amp; External Control</b> — Assign Specials to <b>Cards</b> (desktop and Web Remote show a lit <code>★ ON</code> indicator), trigger via assigned <b>hotkeys</b>, <b>MIDI</b>, or <b>OSC</b> (<code>/special/&lt;name_or_index&gt;</code> with optional <code>/toggle</code>, <code>/on</code>, or <code>/off</code>).</li>
 </ul>
 """,
     },
@@ -346,7 +362,7 @@ HELP_TOPICS: list[dict[str, Any]] = [
   <tr><th>Shortcut</th><th>Action</th></tr>
   <tr><td><kbd>F1</kbd></td><td>Open Help / User Guide</td></tr>
   <tr><td><kbd>Space</kbd></td><td>GO (fire standby cue)</td></tr>
-  <tr><td><kbd>Esc</kbd></td><td>Panic fade out (double-tap for hard blackout)</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Panic fade out (double-tap: Ignore Lights by default, or Blackout Lights)</td></tr>
   <tr><td><kbd>L</kbd></td><td>Load selected cue</td></tr>
   <tr><td><kbd>P</kbd></td><td>Pause / Resume selected cue</td></tr>
   <tr><td><kbd>S</kbd></td><td>Stop selected cue</td></tr>

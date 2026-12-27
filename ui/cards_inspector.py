@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.show_model import BaseCue, Show
+from core.show_model import BaseCue, Show, SpecialLXCue
 
 
 class _CardButton(QPushButton):
@@ -150,44 +150,59 @@ class _AutoFitLabel(QLabel):
 
 
 class _AssignCardDialog(QDialog):
-    """Dialog to assign a cue number and optional custom label to a card."""
+    """Dialog to assign a cue number or Special LX and optional custom label to a card."""
 
     def __init__(
         self,
         cues: list[BaseCue],
+        specials: list[SpecialLXCue] | None = None,
         current_number: str = "",
+        current_special_id: str = "",
         current_label: str = "",
         current_color: str = "",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Assign Card to Cue")
-        self.setMinimumWidth(320)
+        self.setWindowTitle("Assign Card to Cue / Special LX")
+        self.setMinimumWidth(340)
         self._color = current_color.strip()
         self._user_picked_color = bool(self._color)
         self._cue_row_colors: dict[str, str] = {}
+        self._special_colors: dict[str, str] = {}
 
         layout = QVBoxLayout(self)
         form = QFormLayout()
 
         self.cue_combo = QComboBox()
         self.cue_combo.setEditable(True)
-        self.cue_combo.setToolTip("Select a cue from the list or type a cue number directly")
+        self.cue_combo.setToolTip("Select a cue or Special LX from the list, or type a cue number directly")
         if self.cue_combo.lineEdit() is not None:
-            self.cue_combo.lineEdit().setPlaceholderText("Type cue # or pick from list")
-        self.cue_combo.addItem("", "")
+            self.cue_combo.lineEdit().setPlaceholderText("Type cue # or pick cue / Special LX")
+        self.cue_combo.addItem("", ("", ""))
+        for sp in (specials or []):
+            display = f"★ Special — {sp.name}"
+            self.cue_combo.addItem(display, ("special", sp.id))
+            sc = str(getattr(sp, "row_color", "") or "").strip()
+            if sc:
+                self._special_colors[sp.id] = sc
         for cue in cues:
             num = str(cue.number or "").strip()
             if not num:
                 continue
             display = f"Q{num} — {cue.name}" if cue.name else f"Q{num}"
-            self.cue_combo.addItem(display, num)
+            self.cue_combo.addItem(display, ("cue", num))
             rc = str(getattr(cue, "row_color", "") or "").strip()
             if rc:
                 self._cue_row_colors[num] = rc
 
-        if current_number:
-            idx = self.cue_combo.findData(current_number)
+        if current_special_id:
+            idx = self.cue_combo.findData(("special", current_special_id))
+            if idx >= 0:
+                self.cue_combo.setCurrentIndex(idx)
+            if not self._color and current_special_id in self._special_colors:
+                self._color = self._special_colors[current_special_id]
+        elif current_number:
+            idx = self.cue_combo.findData(("cue", current_number))
             if idx >= 0:
                 self.cue_combo.setCurrentIndex(idx)
             else:
@@ -197,7 +212,7 @@ class _AssignCardDialog(QDialog):
 
         self.cue_combo.currentIndexChanged.connect(self._on_cue_changed)
 
-        cue_hint = QLabel("Select a cue from the list or type a cue number directly.")
+        cue_hint = QLabel("Select a cue or Special LX from the list, or type a cue number directly.")
         cue_hint.setStyleSheet("color: #9aa0a6; font-size: 11px;")
 
         self.label_edit = QLineEdit(current_label)
@@ -213,7 +228,7 @@ class _AssignCardDialog(QDialog):
         color_row.addWidget(reset_color_btn)
         self._update_color_preview()
 
-        form.addRow("Cue Number:", self.cue_combo)
+        form.addRow("Cue / Special:", self.cue_combo)
         form.addRow("", cue_hint)
         form.addRow("Label:", self.label_edit)
         form.addRow("Color:", color_row)
@@ -231,8 +246,18 @@ class _AssignCardDialog(QDialog):
     def _on_cue_changed(self, _index: int) -> None:
         if self._user_picked_color:
             return
-        num = str(self.cue_combo.currentData() or self.cue_combo.currentText() or "").strip()
-        self._color = self._cue_row_colors.get(num, "")
+        data = self.cue_combo.currentData()
+        if isinstance(data, tuple) and len(data) == 2:
+            kind, val = data
+            if kind == "special":
+                self._color = self._special_colors.get(str(val), "")
+            elif kind == "cue":
+                self._color = self._cue_row_colors.get(str(val), "")
+            else:
+                self._color = ""
+        else:
+            num = str(self.cue_combo.currentText() or "").strip()
+            self._color = self._cue_row_colors.get(num, "")
         self._update_color_preview()
 
     def _pick_color(self) -> None:
@@ -262,17 +287,21 @@ class _AssignCardDialog(QDialog):
         self._cleared = True
         self.accept()
 
-    def result_values(self) -> tuple[str, str, str]:
+    def result_values(self) -> tuple[str, str, str, str]:
         if self._cleared:
-            return "", "", ""
+            return "", "", "", ""
         idx = self.cue_combo.currentIndex()
         data = self.cue_combo.itemData(idx)
         text = self.cue_combo.currentText().strip()
-        if data and (text == self.cue_combo.itemText(idx) or not text):
-            cue_number = str(data).strip()
-        else:
-            cue_number = text.lstrip("Qq").split("—", 1)[0].strip()
-        return cue_number, self.label_edit.text().strip(), self._color
+        if isinstance(data, tuple) and len(data) == 2 and (text == self.cue_combo.itemText(idx) or not text):
+            kind, val = data
+            if kind == "special":
+                return "", str(val).strip(), self.label_edit.text().strip(), self._color
+            if kind == "cue":
+                return str(val).strip(), "", self.label_edit.text().strip(), self._color
+            return "", "", "", ""
+        cue_number = text.lstrip("Qq").split("—", 1)[0].strip()
+        return cue_number, "", self.label_edit.text().strip(), self._color
 
 
 class CardsInspectorWidget(QWidget):
@@ -284,11 +313,13 @@ class CardsInspectorWidget(QWidget):
     def __init__(
         self,
         on_trigger_cue: Callable[[str], None] | None = None,
+        is_special_active: Callable[[str], bool] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._show: Show | None = None
         self._on_trigger_cue = on_trigger_cue
+        self._is_special_active = is_special_active
         self._buttons: dict[tuple[int, int], QPushButton] = {}
         self._labels: dict[tuple[int, int], _AutoFitLabel] = {}
 
@@ -377,7 +408,7 @@ class CardsInspectorWidget(QWidget):
                 continue
             if 0 <= r < rows and 0 <= c < cols and (r, c) not in out:
                 out[(r, c)] = slot
-            elif slot.get("cue_number"):
+            elif slot.get("cue_number") or slot.get("special_id"):
                 overflow.append((r, c, slot))
         if overflow:
             overflow.sort(key=lambda t: (t[0], t[1]))
@@ -389,7 +420,13 @@ class CardsInspectorWidget(QWidget):
         return out
 
     def _set_slot(
-        self, row: int, col: int, cue_number: str, label: str = "", color: str = ""
+        self,
+        row: int,
+        col: int,
+        cue_number: str,
+        label: str = "",
+        color: str = "",
+        special_id: str = "",
     ) -> None:
         if not self._show:
             return
@@ -407,7 +444,18 @@ class CardsInspectorWidget(QWidget):
             if s is not displayed_slot
             and not (int(s.get("row", -1)) == row and int(s.get("col", -1)) == col)
         ]
-        if cue_number:
+        if special_id:
+            slot_entry: dict[str, object] = {
+                "row": row,
+                "col": col,
+                "special_id": special_id,
+                "cue_number": "",
+                "label": label,
+            }
+            if color:
+                slot_entry["color"] = color
+            slots.append(slot_entry)
+        elif cue_number:
             slot_entry = {"row": row, "col": col, "cue_number": cue_number, "label": label}
             if color:
                 slot_entry["color"] = color
@@ -507,7 +555,11 @@ class CardsInspectorWidget(QWidget):
             (r, c)
             for r in range(rows)
             for c in range(cols)
-            if (r, c) not in occupied or not str(occupied[(r, c)].get("cue_number", "")).strip()
+            if (r, c) not in occupied
+            or (
+                not str(occupied[(r, c)].get("cue_number", "")).strip()
+                and not str(occupied[(r, c)].get("special_id", "")).strip()
+            )
         ]
         slots = list(self._show.cards_grid.get("slots", []))
         used_nums: set[str] = {
@@ -579,10 +631,78 @@ class CardsInspectorWidget(QWidget):
             self.status_label.setText(f"No cards added ({', '.join(notes)}).")
         return added, notes
 
+    def add_specials_to_cards(self, specials: list[SpecialLXCue]) -> tuple[int, list[str]]:
+        """Auto-populate the next available empty card slot(s) with the given Special LX cue(s)."""
+        if not self._show or not specials:
+            return 0, []
+        if not isinstance(self._show.cards_grid, dict):
+            self._show.cards_grid = {
+                "rows": self.rows_spin.value(),
+                "cols": self.cols_spin.value(),
+                "slots": [],
+            }
+        rows = self.rows_spin.value()
+        cols = self.cols_spin.value()
+        occupied = self._slot_map()
+        empty_cells = [
+            (r, c)
+            for r in range(rows)
+            for c in range(cols)
+            if (r, c) not in occupied
+            or (
+                not str(occupied[(r, c)].get("cue_number", "")).strip()
+                and not str(occupied[(r, c)].get("special_id", "")).strip()
+            )
+        ]
+        slots = list(self._show.cards_grid.get("slots", []))
+        added = 0
+        no_space = 0
+        for sp in specials:
+            if not empty_cells:
+                no_space += 1
+                continue
+            r, c = empty_cells.pop(0)
+            slots = [
+                s
+                for s in slots
+                if not (int(s.get("row", -1)) == r and int(s.get("col", -1)) == c)
+            ]
+            entry: dict[str, object] = {
+                "row": r,
+                "col": c,
+                "special_id": sp.id,
+                "cue_number": "",
+                "label": "",
+            }
+            row_color = str(getattr(sp, "row_color", "") or "").strip()
+            if row_color:
+                entry["color"] = row_color
+            slots.append(entry)
+            added += 1
+
+        notes: list[str] = []
+        if no_space:
+            notes.append(f"{no_space} didn't fit (grid full)")
+        if added > 0:
+            self._show.cards_grid["slots"] = slots
+            self.modified.emit()
+            self.refresh_cards()
+            msg = f"Added {added} Special LX cue(s) to Cards."
+            if notes:
+                msg += f" ({', '.join(notes)})"
+            self.status_label.setStyleSheet("")
+            self.status_label.setText(msg)
+        elif notes:
+            self.status_label.setStyleSheet("color: #f28b82;")
+            self.status_label.setText(f"No cards added ({', '.join(notes)}).")
+        return added, notes
+
     def _update_button_display(self, btn: QPushButton, row: int, col: int) -> None:
         lbl = self._labels.get((row, col))
         slot = self._slot_map().get((row, col))
-        if not slot or not slot.get("cue_number"):
+        special_id = str(slot.get("special_id", "")).strip() if slot else ""
+        cue_number = str(slot.get("cue_number", "")).strip() if slot else ""
+        if not slot or (not cue_number and not special_id):
             if lbl is not None:
                 lbl.setText("+ Assign")
                 lbl.setStyleSheet("color: #707880; background: transparent; border: none;")
@@ -593,9 +713,48 @@ class CardsInspectorWidget(QWidget):
             )
             return
 
-        num = str(slot["cue_number"]).strip()
         custom_label = str(slot.get("label", "")).strip()
         custom_color = str(slot.get("color", "")).strip()
+
+        if special_id:
+            sp = self._show.get_special_lx(special_id) if self._show is not None else None
+            title = custom_label or (sp.name if sp is not None else "Missing Special")
+            active = bool(self._is_special_active and sp is not None and self._is_special_active(sp.id))
+            if lbl is not None:
+                badge = "★ ON" if active else "★ SPECIAL"
+                lbl.setText(f"{badge}\n{title}")
+            if sp is not None:
+                bg = QColor(custom_color) if custom_color else (
+                    QColor("#1f6f3b") if active else QColor("#3d3220")
+                )
+                if not bg.isValid():
+                    bg = QColor("#1f6f3b") if active else QColor("#3d3220")
+                bg_hex = bg.name()
+                hover_hex = bg.lighter(118).name()
+                press_hex = bg.darker(115).name()
+                border_css = "2px solid #3fb950" if active else f"1px solid {bg.lighter(140).name()}"
+                text_hex = "#111111" if bg.lightness() > 140 else "#f2f5f9"
+                if lbl is not None:
+                    lbl.setStyleSheet(
+                        f"color: {text_hex}; font-weight: 700; background: transparent; border: none;"
+                    )
+                btn.setStyleSheet(
+                    f"QPushButton {{ background-color: {bg_hex}; "
+                    f"border: {border_css}; border-radius: 6px; padding: 0px; }}"
+                    f"QPushButton:hover {{ background-color: {hover_hex}; }}"
+                    f"QPushButton:pressed {{ background-color: {press_hex}; }}"
+                )
+            else:
+                if lbl is not None:
+                    lbl.setStyleSheet("color: #f0b0b0; background: transparent; border: none;")
+                btn.setStyleSheet(
+                    "QPushButton { background-color: #3a2626; "
+                    "border: 1px solid #8c4646; border-radius: 6px; padding: 0px; }"
+                    "QPushButton:hover { background-color: #4a2e2e; }"
+                )
+            return
+
+        num = cue_number
         cue = self._find_cue_by_number(num)
         title = custom_label or (cue.name if cue else "Missing Cue")
         if lbl is not None:
@@ -655,9 +814,25 @@ class CardsInspectorWidget(QWidget):
 
     def _on_card_clicked(self, row: int, col: int) -> None:
         slot = self._slot_map().get((row, col))
+        special_id = str(slot.get("special_id", "")).strip() if slot else ""
         cue_number = str(slot.get("cue_number", "")).strip() if slot else ""
-        if self.edit_mode_btn.isChecked() or not cue_number:
+        if self.edit_mode_btn.isChecked() or (not cue_number and not special_id):
             self._assign_card(row, col)
+            return
+
+        if special_id:
+            sp = self._show.get_special_lx(special_id) if self._show is not None else None
+            if sp is None:
+                msg = "Card broken: Special LX not found."
+                self.status_label.setText(msg)
+                self.status_label.setStyleSheet("color: #f28b82; font-weight: 600;")
+                return
+            self.status_label.setStyleSheet("")
+            if self._on_trigger_cue is not None:
+                self._on_trigger_cue(sp.id)
+            self.refresh_cards()
+            is_on = bool(self._is_special_active and self._is_special_active(sp.id))
+            self.status_label.setText(f"Special LX {sp.name}: {'ON' if is_on else 'OFF'}")
             return
 
         cue = self._find_cue_by_number(cue_number)
@@ -711,16 +886,22 @@ class CardsInspectorWidget(QWidget):
         slot = self._slot_map().get((row, col)) or {}
         dlg = _AssignCardDialog(
             self._show.cues,
+            specials=self._show.special_lx_cues,
             current_number=str(slot.get("cue_number", "")),
+            current_special_id=str(slot.get("special_id", "")),
             current_label=str(slot.get("label", "")),
             current_color=str(slot.get("color", "")),
             parent=self,
         )
         if dlg.exec() == QDialog.Accepted:
-            num, label, color = dlg.result_values()
-            if num and not color:
+            num, sp_id, label, color = dlg.result_values()
+            if sp_id and not color:
+                sp = self._show.get_special_lx(sp_id)
+                if sp is not None:
+                    color = str(getattr(sp, "row_color", "") or "").strip()
+            elif num and not color:
                 linked = self._find_cue_by_number(num)
                 if linked is not None:
                     color = str(getattr(linked, "row_color", "") or "").strip()
-            self._set_slot(row, col, num, label, color)
+            self._set_slot(row, col, num, label, color, special_id=sp_id)
             self.refresh_cards()

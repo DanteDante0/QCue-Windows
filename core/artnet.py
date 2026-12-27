@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import colorsys
+import copy
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
@@ -162,6 +163,18 @@ class _ActiveChaseCue:
     paused_elapsed_ns: int = 0
 
 
+@dataclass
+class _ActiveSpecialLX:
+    special_id: str
+    order_seq: int
+    target_states: dict[str, dict[str, Any]]
+    fade_time_ms: int
+    fade_curve: str
+    active: bool
+    transition_start_ns: int
+    transition_start_weight: float
+
+
 class ArtNetEngine:
     """40Hz multi-universe Art-Net DMX output engine with HTP/LTP and virtual dimmers."""
 
@@ -188,6 +201,8 @@ class ArtNetEngine:
         self._ltp_order_counter = 0
         self._live_overrides: dict[str, dict[str, Any]] = {}
         self._followspot_overrides: dict[str, dict[str, Any]] = {}
+        self._active_specials: dict[str, _ActiveSpecialLX] = {}
+        self._special_order_counter: int = 0
         self._locate_channels: set[int] = set()
         self._home_pan_16bit: int | None = None
         self._home_tilt_16bit: int | None = None
@@ -374,6 +389,92 @@ class ArtNetEngine:
         with self._lock:
             return bool(self._followspot_overrides)
 
+    def _special_weight(self, sp: _ActiveSpecialLX, now_ns: int) -> tuple[float, bool]:
+        """Return (weight in [0.0, 1.0], finished_fade_out) for a Special LX overlay."""
+        target_w = 1.0 if sp.active else 0.0
+        if sp.fade_time_ms <= 0:
+            return target_w, (not sp.active)
+        elapsed_ms = max(0.0, (now_ns - sp.transition_start_ns) / 1_000_000.0)
+        prog = min(1.0, elapsed_ms / sp.fade_time_ms)
+        w = ease_value(sp.transition_start_weight, target_w, prog, sp.fade_curve)
+        w = max(0.0, min(1.0, float(w)))
+        return w, ((not sp.active) and prog >= 1.0)
+
+    def set_special_lx_active(
+        self,
+        special_id: str,
+        active: bool,
+        target_states: dict[str, dict[str, Any]] | None = None,
+        fade_time_ms: int = 1000,
+        fade_curve: str = FadeCurve.S_CURVE.value,
+        now_ns: int | None = None,
+    ) -> bool:
+        """Toggle a Special LX overlay ON or OFF with smooth fade-in / fade-out."""
+        now = time.monotonic_ns() if now_ns is None else now_ns
+        dur = max(0, int(fade_time_ms))
+        with self._lock:
+            existing = self._active_specials.get(special_id)
+            cur_w = self._special_weight(existing, now)[0] if existing is not None else 0.0
+            if active:
+                self._special_order_counter += 1
+                states = copy.deepcopy(target_states) if target_states is not None else (
+                    copy.deepcopy(existing.target_states) if existing is not None else {}
+                )
+                self._active_specials[special_id] = _ActiveSpecialLX(
+                    special_id=special_id,
+                    order_seq=self._special_order_counter,
+                    target_states={str(k): dict(v) for k, v in states.items()},
+                    fade_time_ms=dur,
+                    fade_curve=fade_curve,
+                    active=True,
+                    transition_start_ns=now,
+                    transition_start_weight=cur_w,
+                )
+                return True
+            if existing is None:
+                return False
+            if dur <= 0 or cur_w <= 0.0:
+                self._active_specials.pop(special_id, None)
+                return False
+            existing.active = False
+            existing.fade_time_ms = dur
+            existing.fade_curve = fade_curve
+            existing.transition_start_ns = now
+            existing.transition_start_weight = cur_w
+            return False
+
+    def update_special_lx_states(
+        self, special_id: str, target_states: dict[str, dict[str, Any]]
+    ) -> None:
+        """Update target fixture states of an active/fading Special LX in place."""
+        with self._lock:
+            sp = self._active_specials.get(special_id)
+            if sp is not None:
+                sp.target_states = {str(k): copy.deepcopy(v) for k, v in target_states.items()}
+
+    def remove_special_lx(self, special_id: str) -> None:
+        """Immediately remove a Special LX from DMX arbitration."""
+        with self._lock:
+            self._active_specials.pop(special_id, None)
+
+    def clear_special_lx(self) -> None:
+        """Clear all active Special LX overlays (used only on show switch/reset)."""
+        with self._lock:
+            self._active_specials.clear()
+
+    def is_special_lx_active(self, special_id: str) -> bool:
+        """Return True if special_id is currently latched ON."""
+        with self._lock:
+            sp = self._active_specials.get(special_id)
+            return bool(sp is not None and sp.active)
+
+    def active_special_lx_ids(self) -> list[str]:
+        """Return IDs of currently latched-ON Special LX cues in trigger order."""
+        with self._lock:
+            active_list = [sp for sp in self._active_specials.values() if sp.active]
+            active_list.sort(key=lambda sp: sp.order_seq)
+            return [sp.special_id for sp in active_list]
+
     def get_fixture_current_pan_tilt(self, channel_num: int) -> tuple[int, int]:
         """Read current live 16-bit Pan/Tilt from the universe buffer (or Home default)."""
         with self._lock:
@@ -469,6 +570,7 @@ class ArtNetEngine:
             self._active_chases.clear()
             self._live_overrides.clear()
             self._followspot_overrides.clear()
+            self._active_specials.clear()
             self._locate_channels.clear()
             for uni, buf in self._universes.items():
                 for idx in range(512):
@@ -745,6 +847,16 @@ class ArtNetEngine:
                 return self._universes
 
             ordered_cues = sorted(self._active_cues.values(), key=lambda c: c.order_seq)
+            ordered_specials: list[tuple[_ActiveSpecialLX, float]] = []
+            expired_specials: list[str] = []
+            for sp in sorted(self._active_specials.values(), key=lambda s: s.order_seq):
+                w, done_out = self._special_weight(sp, now)
+                if done_out:
+                    expired_specials.append(sp.special_id)
+                elif w > 0.0:
+                    ordered_specials.append((sp, w))
+            for sid in expired_specials:
+                self._active_specials.pop(sid, None)
 
             for fixture in self._show.patch:
                 profile = self._profiles.get(fixture.profile_id)
@@ -828,8 +940,15 @@ class ArtNetEngine:
                         default_val = tc if role == "tilt_coarse" else tf
 
                     if role in DIMMER_ROLES:
-                        scaled = int(round(htp_dimmer * master_dimmer))
-                        buf[idx] = max(0, min(255, scaled))
+                        cur_val = float(max(0, min(255, int(round(htp_dimmer * master_dimmer)))))
+                        for sp, w in ordered_specials:
+                            st = sp.target_states.get(ch_key)
+                            if st and st.get("dimmer") is not None:
+                                sp_dim = float(max(0, min(255, int(st["dimmer"]))))
+                                cur_val = cur_val + (sp_dim - cur_val) * w
+                        if fixture.channel_num in self._locate_channels:
+                            cur_val = 255.0
+                        buf[idx] = max(0, min(255, int(round(cur_val))))
                         continue
 
                     # LTP across active cues in chronological start order
@@ -885,7 +1004,28 @@ class ArtNetEngine:
                         )
                         final_v = int(round(final_v * dim_scale * master_dimmer))
 
-                    buf[idx] = max(0, min(255, final_v))
+                    cur_val = float(max(0, min(255, final_v)))
+                    for sp, w in ordered_specials:
+                        st = sp.target_states.get(ch_key)
+                        if not st:
+                            continue
+                        sp_v = self._extract_target_role_value(st, role, offset)
+                        if sp_v is None:
+                            continue
+                        if is_virtual_dimmer and role in COLOR_ROLES:
+                            sp_dim = float(max(0, min(255, int(st.get("dimmer", 255))))) / 255.0
+                            sp_v = int(round(sp_v * sp_dim))
+                        cur_val = cur_val + (float(sp_v) - cur_val) * w
+
+                    if fixture.channel_num in self._locate_channels:
+                        if role in COLOR_ROLES:
+                            cur_val = 255.0 if role in ("red", "green", "blue", "white") else 0.0
+                        elif role in ("pan_coarse", "tilt_coarse"):
+                            cur_val = 128.0
+                        elif role in ("pan_fine", "tilt_fine"):
+                            cur_val = 0.0
+
+                    buf[idx] = max(0, min(255, int(round(cur_val))))
 
             return self._universes
 

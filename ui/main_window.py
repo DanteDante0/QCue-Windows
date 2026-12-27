@@ -68,6 +68,7 @@ from core.show_model import (
     MemoCue,
     OscCue,
     Show,
+    SpecialLXCue,
     StartCue,
     StopCue,
     TextCue,
@@ -98,6 +99,7 @@ from core.web_remote import WebRemoteServer
 from ui.cards_inspector import CardsInspectorWidget
 from ui.group_inspector import GroupInspectorWidget
 from ui.light_inspector import LightInspectorWidget
+from ui.specials_inspector import SpecialsInspectorWidget
 from ui.surface_editor import SurfaceEditorWidget
 from ui.slider_utils import make_toggle_button
 from ui.waveform_widget import AudioInspectorWidget, format_mm_ss_ms
@@ -744,6 +746,14 @@ class ShowSettingsDialog(QDialog):
         self.panic_spin.setRange(0, 15000)
         self.panic_spin.setSuffix(" ms")
         self.panic_spin.setValue(show.settings.panic_fade_ms)
+        self.double_esc_lights_combo = QComboBox()
+        self.double_esc_lights_combo.addItem("Ignore Lights", False)
+        self.double_esc_lights_combo.addItem("Blackout Lights", True)
+        self.double_esc_lights_combo.setToolTip(
+            "Choose whether pressing Escape twice quickly hard-blackouts lights or ignores lights."
+        )
+        cur_dbl_esc = bool(getattr(show.settings, "double_esc_blackout_lights", False))
+        self.double_esc_lights_combo.setCurrentIndex(1 if cur_dbl_esc else 0)
         self.debounce_spin = QSpinBox()
         self.debounce_spin.setRange(0, 9999)
         self.debounce_spin.setSuffix(" ms")
@@ -757,6 +767,7 @@ class ShowSettingsDialog(QDialog):
         layout.addRow("Audition Audio Out:", self.audition_audio_combo)
         layout.addRow("Audition Video Out:", self.audition_video_combo)
         layout.addRow("Stop Fade Duration:", self.panic_spin)
+        layout.addRow("Double-Esc Lights:", self.double_esc_lights_combo)
         layout.addRow("Trigger GO Safety (Debounce):", self.debounce_spin)
         layout.addRow("Cue Numbering:", self.auto_number_chk)
         tabs.addTab(gen_w, "General & Buses")
@@ -852,6 +863,7 @@ class ShowSettingsDialog(QDialog):
         vid_data = self.audition_video_combo.currentData()
         self._show.settings.audition_video_display = int(vid_data) if vid_data is not None else -1
         self._show.settings.panic_fade_ms = self.panic_spin.value()
+        self._show.settings.double_esc_blackout_lights = bool(self.double_esc_lights_combo.currentData())
         self._show.settings.go_debounce_ms = self.debounce_spin.value()
         self._show.settings.default_fade_ms = self.def_fade_ms.value()
         self._show.settings.default_fade_curve = self.def_fade_curve.currentText()
@@ -1190,6 +1202,7 @@ class ShowCueMainWindow(QMainWindow):
             "Audio": ("#264d47", "#4ca899"),     # Muted teal
             "Video": ("#43355c", "#8c72bf"),     # Muted plum
             "Lighting": ("#544021", "#c99b4a"),  # Muted amber
+            "Specials": ("#5c441c", "#e0a938"),  # Warm gold
             "Groups": ("#374a2c", "#76a35b"),    # Muted sage
             "OSC": ("#54332a", "#bf715c"),       # Muted terracotta
             "Cards": ("#4d3145", "#b06c9b"),     # Muted dusty rose
@@ -1205,9 +1218,16 @@ class ShowCueMainWindow(QMainWindow):
         self.stage_mode_combo = self.surface_editor.stage_mode_combo
         self._populate_toolbar_displays(set_default_mode=True)
         self.light_inspector = LightInspectorWidget(self.artnet, self, joystick_engine=self.joystick)
+        self.specials_inspector = SpecialsInspectorWidget(
+            is_special_active=self.engine.is_special_lx_active,
+            validate_hotkey=self._validate_special_hotkey,
+            parent=self,
+        )
         self.group_inspector = GroupInspectorWidget(self)
         self.cards_inspector = CardsInspectorWidget(
-            on_trigger_cue=self._trigger_card_cue, parent=self
+            on_trigger_cue=self._trigger_card_cue,
+            is_special_active=self.engine.is_special_lx_active,
+            parent=self,
         )
         self.fade_inspector = self._build_fade_tab()
         self.osc_inspector = self._build_osc_tab()
@@ -1216,6 +1236,7 @@ class ShowCueMainWindow(QMainWindow):
         self.inspector_tabs.addTab(self.audio_inspector, "Audio")
         self.inspector_tabs.addTab(self.surface_editor, "Video")
         self.inspector_tabs.addTab(self.light_inspector, "Lighting")
+        self.inspector_tabs.addTab(self.specials_inspector, "Specials")
         self.inspector_tabs.addTab(self.group_inspector, "Groups")
         self.inspector_tabs.addTab(self.osc_inspector, "OSC")
         self.inspector_tabs.addTab(self.cards_inspector, "Cards")
@@ -1276,6 +1297,14 @@ class ShowCueMainWindow(QMainWindow):
         self.light_inspector.update_cue_requested.connect(self._on_update_light_cue)
         self.light_inspector.record_chase_requested.connect(self._on_record_chase_cue)
         self.light_inspector.update_chase_requested.connect(self._on_update_chase_cue)
+        self.light_inspector.create_special_requested.connect(self._on_create_special_lx)
+        self.light_inspector.add_to_special_requested.connect(self._on_add_to_special_lx)
+        self.specials_inspector.toggle_requested.connect(
+            lambda sid: self.engine.toggle_special_lx(sid, source="ui")
+        )
+        self.specials_inspector.add_to_cards_requested.connect(self._on_add_specials_to_cards)
+        self.specials_inspector.remove_requested.connect(self._on_remove_special_lx)
+        self.specials_inspector.modified.connect(self._on_specials_modified)
         def _on_cues_changed(*_a) -> None:
             self.light_inspector.refresh_chase_targets()
             self.cards_inspector.refresh_cards()
@@ -2329,6 +2358,7 @@ class ShowCueMainWindow(QMainWindow):
         self.audio_inspector.bind_show(self.engine.show, project_root=root)
         self.surface_editor.bind_show(self.engine.show, project_root=root)
         self.light_inspector.bind_show(self.engine.show)
+        self.specials_inspector.bind_show(self.engine.show)
         self.group_inspector.bind_show(self.engine.show)
         self.cards_inspector.bind_show(self.engine.show)
         wr_port = int(getattr(self.engine.show.settings, "web_remote_port", 7777) or 7777)
@@ -2942,11 +2972,19 @@ class ShowCueMainWindow(QMainWindow):
                         for cue in self.engine.show.cues
                         if cue.hotkey and _norm_hk(cue.hotkey) == pressed_norm
                     ]
-                    if matched:
+                    matched_specials = [
+                        sp
+                        for sp in getattr(self.engine.show, "special_lx_cues", [])
+                        if sp.hotkey and _norm_hk(sp.hotkey) == pressed_norm
+                    ]
+                    if matched or matched_specials:
                         for cue in matched:
                             self.engine.trigger_out_of_band(cue.id, source="hotkey")
-                        names = ", ".join(c.name for c in matched)
-                        self.statusBar().showMessage(f"Hotkey [{matched[0].hotkey}] -> {names}", 2500)
+                        for sp in matched_specials:
+                            self.engine.toggle_special_lx(sp.id, source="hotkey")
+                        names = ", ".join([c.name for c in matched] + [s.name for s in matched_specials])
+                        hk_disp = matched[0].hotkey if matched else matched_specials[0].hotkey
+                        self.statusBar().showMessage(f"Hotkey [{hk_disp}] -> {names}", 2500)
                         return True
         return super().eventFilter(obj, event)
 
@@ -3047,6 +3085,12 @@ class ShowCueMainWindow(QMainWindow):
         self.statusBar().showMessage(f"Follow Mode -> {nxt}", 2500)
 
     def _on_engine_state_change(self, cue_id: str) -> None:
+        if self.engine.show.get_special_lx(cue_id) is not None:
+            if hasattr(self, "specials_inspector"):
+                self.specials_inspector.refresh_states()
+            if hasattr(self, "cards_inspector"):
+                self.cards_inspector.refresh_cards()
+            return
         self.cue_model.refresh_cue(cue_id)
         cue = self.engine.show.get_cue(cue_id)
         if isinstance(cue, (VideoCue, ImageCue, TextCue)):
@@ -3203,8 +3247,84 @@ class ShowCueMainWindow(QMainWindow):
         self.cue_model.set_locked(locked)
         self.cue_table.set_locked(locked)
         self.light_inspector.set_locked(locked)
+        if hasattr(self, "specials_inspector"):
+            self.specials_inspector.set_locked(locked)
         self.add_cue_btn.setEnabled(not locked)
         self.group_sel_btn.setEnabled(not locked)
+
+    def _validate_special_hotkey(self, raw_hk: str) -> str | None:
+        if not self._is_valid_hotkey(raw_hk):
+            return f"Invalid hotkey '{raw_hk}'. Use a single key or combination (e.g. 9, F1, Ctrl+1)."
+        conflict = self._check_reserved_hotkey(raw_hk)
+        if conflict:
+            return f"Hotkey '{raw_hk}' is reserved by QCue ({conflict}). Choose a different key."
+        return None
+
+    def _on_specials_modified(self) -> None:
+        if hasattr(self, "cards_inspector"):
+            self.cards_inspector.refresh_cards()
+
+    def _on_create_special_lx(
+        self, fixture_states: dict, suggested_name: str, row_color: object
+    ) -> None:
+        if self.engine.show.settings.show_locked or not fixture_states:
+            return
+        default_name = self.engine.show.unique_special_name(suggested_name or "Special LX")
+        name, ok = QInputDialog.getText(
+            self, "Create Special LX", "Special LX name:", text=default_name
+        )
+        if not ok or not name.strip():
+            return
+        dur = max(0, int(getattr(self.engine.show.settings, "default_light_fade_ms", 1000) or 0))
+        sp = SpecialLXCue(
+            name=name.strip(),
+            duration_ms=dur,
+            fixture_states=fixture_states,
+            row_color=str(row_color) if row_color else None,
+        )
+        self.engine.show.special_lx_cues.append(sp)
+        self.specials_inspector.refresh()
+        self.cards_inspector.refresh_cards()
+        self.statusBar().showMessage(
+            f"Created Special LX '{sp.name}' ({len(sp.fixture_states)} fixture(s))", 3000
+        )
+
+    def _on_add_to_special_lx(self, special_id: str, fixture_states: dict) -> None:
+        if self.engine.show.settings.show_locked or not fixture_states:
+            return
+        sp = self.engine.show.get_special_lx(special_id)
+        if sp is None:
+            return
+        for ch_key, st in fixture_states.items():
+            sp.fixture_states[str(ch_key)] = dict(st)
+        self.artnet.update_special_lx_states(sp.id, sp.fixture_states)
+        self.specials_inspector.refresh_states()
+        self.statusBar().showMessage(
+            f"Updated Special LX '{sp.name}' ({len(sp.fixture_states)} fixture(s))", 3000
+        )
+
+    def _on_remove_special_lx(self, special_id: str) -> None:
+        if self.engine.show.settings.show_locked:
+            return
+        self.engine.deactivate_special_lx(special_id, source="remove")
+        self.artnet.remove_special_lx(special_id)
+        self.engine.show.special_lx_cues = [
+            sp for sp in self.engine.show.special_lx_cues if sp.id != special_id
+        ]
+        self.specials_inspector.refresh()
+        self.cards_inspector.refresh_cards()
+
+    def _on_add_specials_to_cards(self, specials: list) -> None:
+        if not specials:
+            return
+        added, notes = self.cards_inspector.add_specials_to_cards(specials)
+        if added > 0:
+            msg = f"Added {added} Special LX cue(s) to Cards."
+            if notes:
+                msg += f" ({', '.join(notes)})"
+            self.statusBar().showMessage(msg, 3500)
+        elif notes:
+            self.statusBar().showMessage(f"Could not add to Cards ({', '.join(notes)}).", 3500)
 
     def _nudge_selected_row(self, delta: int) -> None:
         if self.engine.show.settings.show_locked:
@@ -3911,7 +4031,7 @@ class ShowCueMainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "About QCue for Windows",
-            "<b>QCue for Windows</b> (v0.1.6)<br><br>"
+            "<b>QCue for Windows</b> (v0.1.7)<br><br>"
             "Live show control with native WASAPI audio DSP, Qt Multimedia video &amp; projection mapping, "
             "40 Hz Art-Net DMX lighting, Followspot / Joystick control, OSC/MIDI, and LAN Web Remote.<br><br>"
             "License: GNU General Public License v3.0 (GPL-3.0-or-later)<br>"
@@ -4308,6 +4428,7 @@ class ShowCueMainWindow(QMainWindow):
 
     def _refresh_active_sidebar(self) -> None:
         active_ids = list(self.engine.active_cue_ids())
+        active_special_ids = list(self.engine.active_special_lx_ids())
         now = self.engine._clock_ns()
 
         def _fmt_timer(ms: int) -> str:
@@ -4315,50 +4436,85 @@ class ShowCueMainWindow(QMainWindow):
             m, s = divmod(sec, 60)
             return f"{m:02d}:{s:02d}"
 
-        existing_ids = [
+        combined_keys: list[tuple[str, str]] = (
+            [("cue", cid) for cid in active_ids]
+            + [("special", sid) for sid in active_special_ids]
+        )
+        existing_keys = [
             self.active_list.item(i).data(Qt.UserRole)
             for i in range(self.active_list.count())
         ]
-        if existing_ids != active_ids:
+        if existing_keys != combined_keys:
             cur_item = self.active_list.currentItem()
-            selected_cid = cur_item.data(Qt.UserRole) if cur_item is not None else None
+            selected_key = cur_item.data(Qt.UserRole) if cur_item is not None else None
             self.active_list.clear()
-            for cid in active_ids:
-                cue = self.engine.show.get_cue(cid)
-                if not cue:
-                    continue
+            for kind, cid in combined_keys:
+                if kind == "cue":
+                    cue = self.engine.show.get_cue(cid)
+                    if not cue:
+                        continue
+                    tip_name = cue.name
+                    lbl_style = "color: #e8eaed; background: transparent; border: none;"
+                    stop_tip = f"Stop {tip_name}"
+                    stop_cb = lambda _c=False, c=cid: self.engine.fade_stop_cue(c)
+                else:
+                    sp = self.engine.show.get_special_lx(cid)
+                    if not sp:
+                        continue
+                    tip_name = sp.name
+                    lbl_style = "color: #f0c96a; font-weight: 600; background: transparent; border: none;"
+                    stop_tip = f"Toggle OFF Special LX: {tip_name}"
+                    stop_cb = lambda _c=False, s=cid: self.engine.deactivate_special_lx(s, source="manual_override")
                 item = QListWidgetItem()
-                item.setData(Qt.UserRole, cid)
+                item.setData(Qt.UserRole, (kind, cid))
                 row_w = QWidget()
                 row_l = QHBoxLayout(row_w)
                 row_l.setContentsMargins(6, 2, 4, 2)
                 row_l.setSpacing(6)
                 lbl = QLabel()
                 lbl.setObjectName("activeCueLabel")
-                lbl.setStyleSheet("color: #e8eaed; background: transparent; border: none;")
+                lbl.setStyleSheet(lbl_style)
                 stop_x = QPushButton("×")
                 stop_x.setFixedSize(20, 20)
                 stop_x.setCursor(Qt.PointingHandCursor)
-                stop_x.setToolTip(f"Stop {cue.name}")
+                stop_x.setToolTip(stop_tip)
                 stop_x.setStyleSheet(
                     "QPushButton { background: transparent; color: #9aa0a6; border: none; "
                     "border-radius: 3px; font-weight: 700; font-size: 13px; padding: 0px; }"
                     "QPushButton:hover { background: #6b2424; color: #ffffff; }"
                 )
-                stop_x.clicked.connect(lambda _c=False, c=cid: self.engine.fade_stop_cue(c))
+                stop_x.clicked.connect(stop_cb)
                 row_l.addWidget(lbl, 1)
                 row_l.addWidget(stop_x, 0)
                 item.setSizeHint(row_w.sizeHint())
                 self.active_list.addItem(item)
                 self.active_list.setItemWidget(item, row_w)
-                if selected_cid and cid == selected_cid:
+                if selected_key and (kind, cid) == selected_key:
                     self.active_list.setCurrentItem(item)
 
         has_running = False
         has_paused = False
         for i in range(self.active_list.count()):
             item = self.active_list.item(i)
-            cid = item.data(Qt.UserRole)
+            key = item.data(Qt.UserRole)
+            if not isinstance(key, tuple) or len(key) != 2:
+                continue
+            kind, cid = key
+            if kind == "special":
+                sp = self.engine.show.get_special_lx(cid)
+                if sp is None:
+                    continue
+                name = sp.name or "Special LX"
+                short_name = (name[:12] + "…") if len(name) > 13 else name
+                el_ms = self.engine.special_lx_elapsed_ms(cid, now)
+                item.setToolTip(f"Special LX: {sp.name} [ACTIVE — Click × to toggle off]")
+                row_w = self.active_list.itemWidget(item)
+                if row_w is not None:
+                    lbl = row_w.findChild(QLabel, "activeCueLabel")
+                    if lbl is not None:
+                        lbl.setText(f"★ {short_name}  {_fmt_timer(el_ms)} [SPL]")
+                continue
+
             cue = self.engine.show.get_cue(cid)
             rt = self.engine.get_runtime(cid)
             if not cue:

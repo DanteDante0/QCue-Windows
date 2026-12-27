@@ -555,6 +555,7 @@ class ShowSettings:
     artnet_interface_ip: str = "0.0.0.0"
     artnet_subnet_mask: str = "255.255.255.0"
     panic_fade_ms: int = 1500
+    double_esc_blackout_lights: bool = False
     show_locked: bool = False
     auto_number_cues: bool = True
     go_debounce_ms: int = 500
@@ -589,6 +590,21 @@ class ShowSettings:
 
 
 @dataclass
+class SpecialLXCue:
+    """Latching lighting overlay cue independent of Cue List, Stop, Panic, and Blackout."""
+
+    id: str = field(default_factory=new_cue_id)
+    name: str = "Special LX"
+    duration_ms: int = 1000
+    fade_curve: str = FadeCurve.S_CURVE.value
+    fixture_states: dict[str, dict[str, Any]] = field(default_factory=dict)
+    row_color: str | None = None
+    hotkey: str | None = None
+    osc_trigger: str | None = None
+    midi_trigger: dict[str, Any] | None = None
+
+
+@dataclass
 class Show:
     """Root show file model serialized to .cueshow JSON."""
 
@@ -611,7 +627,32 @@ class Show:
         default_factory=lambda: {"rows": 3, "cols": 4, "slots": []}
     )
     joystick_slots: list[dict[str, Any]] = field(default_factory=list)
+    special_lx_cues: list[SpecialLXCue] = field(default_factory=list)
     cues: list[BaseCue] = field(default_factory=list)
+
+    def get_special_lx(self, special_id: str | None) -> SpecialLXCue | None:
+        """Look up a SpecialLXCue by its immutable UUIDv4."""
+        if not special_id:
+            return None
+        for sp in self.special_lx_cues:
+            if sp.id == special_id:
+                return sp
+        return None
+
+    def unique_special_name(self, base_name: str, exclude_id: str | None = None) -> str:
+        """Return base_name or a disambiguated '<base_name> (N)' unique among special_lx_cues."""
+        base = base_name.strip() or "Special LX"
+        existing = {
+            sp.name.strip().lower()
+            for sp in self.special_lx_cues
+            if sp.id != exclude_id and sp.name.strip()
+        }
+        if base.lower() not in existing:
+            return base
+        idx = 2
+        while f"{base} ({idx})".lower() in existing:
+            idx += 1
+        return f"{base} ({idx})"
 
     def get_cue(self, cue_id: str | None) -> BaseCue | None:
         """Look up a cue by its immutable UUIDv4."""
@@ -766,6 +807,14 @@ def show_from_dict(data: dict[str, Any]) -> Show:
     raw_joystick = data.get("joystick_slots")
     joystick_slots = [dict(s) for s in raw_joystick if isinstance(s, dict)] if isinstance(raw_joystick, list) else []
 
+    special_lx_cues = [
+        SpecialLXCue(
+            **{k: v for k, v in sp.items() if k in SpecialLXCue.__dataclass_fields__}
+        )
+        for sp in (data.get("special_lx_cues") or [])
+        if isinstance(sp, dict)
+    ]
+
     cues = [cue_from_dict(c) for c in (data.get("cues") or [])]
 
     return Show(
@@ -780,6 +829,7 @@ def show_from_dict(data: dict[str, Any]) -> Show:
         custom_profiles=custom_profiles,
         cards_grid=cards_grid,
         joystick_slots=joystick_slots,
+        special_lx_cues=special_lx_cues,
         cues=cues,
     )
 

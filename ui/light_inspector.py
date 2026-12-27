@@ -517,6 +517,8 @@ class LightInspectorWidget(QWidget):
     record_chase_requested = Signal(list, int, int, str, str)  # steps, step_dur_ms, xfade_ms, curve, custom_name
     update_chase_requested = Signal(object)  # ChaseCue
     parameter_selected = Signal(str, str, int)  # param_key, display_label, current_value
+    create_special_requested = Signal(dict, str, object)  # fixture_states, suggested_name, row_color
+    add_to_special_requested = Signal(str, dict)  # special_id, fixture_states
 
     def __init__(self, artnet: ArtNetEngine, parent=None, joystick_engine: Any = None) -> None:
         super().__init__(parent)
@@ -643,6 +645,8 @@ class LightInspectorWidget(QWidget):
         self.patch_table.setSelectionBehavior(QTableWidget.SelectRows)
         self.patch_table.setSelectionMode(QTableWidget.ExtendedSelection)
         self.patch_table.setMinimumWidth(220)
+        self.patch_table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.patch_table.customContextMenuRequested.connect(self._on_patch_context_menu)
         patch_layout.addWidget(self.patch_table, 1)
 
         # Quick add/remove selected fixtures to/from any existing group right from Patch tab
@@ -690,6 +694,8 @@ class LightInspectorWidget(QWidget):
         self.groups_list.setMinimumWidth(70)
         self.groups_list.setMaximumWidth(115)
         self.groups_list.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
+        self.groups_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.groups_list.customContextMenuRequested.connect(self._on_groups_context_menu)
         grp_btns = QHBoxLayout()
         grp_btns.setSpacing(2)
         self.new_group_btn = QPushButton("+")
@@ -712,6 +718,8 @@ class LightInspectorWidget(QWidget):
         self.group_checklist = QListWidget()
         self.group_checklist.setMinimumWidth(140)
         self.group_checklist.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.group_checklist.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.group_checklist.customContextMenuRequested.connect(self._on_group_checklist_context_menu)
         self.group_checklist.setToolTip(
             "Check/uncheck to edit group membership; click a row to select & adjust that fixture individually"
         )
@@ -3116,6 +3124,127 @@ class LightInspectorWidget(QWidget):
                 st["raw_channels"] = merged_raw
                 states[ch_key] = st
         return states
+
+    def _snapshot_fixture_states_for_channels(self, channels: list[int]) -> dict[str, dict[str, Any]]:
+        """Capture current live parameter values ONLY for the specified fixture channel numbers."""
+        if not channels:
+            return {}
+        full_snapshot = self._snapshot_active_fixture_states()
+        dimmer = self._dimmer_slider.value()
+        rgbwauv = [s.value() for s in self._rgbwauv_sliders]
+        extra_raw = {str(offset): sl.value() for offset, (sl, _lbl) in self._extra_sliders.items()}
+        out: dict[str, dict[str, Any]] = {}
+        for ch_num in channels:
+            ch_key = str(int(ch_num))
+            st = copy.deepcopy(full_snapshot.get(ch_key, {}))
+            if not st and ch_num in self._selected_channels:
+                st = {
+                    "dimmer": dimmer,
+                    "rgbwauv": list(rgbwauv),
+                    "pan_16bit": int(self.stage_pad.pan_16bit),
+                    "tilt_16bit": int(self.stage_pad.tilt_16bit),
+                    "raw_channels": dict(extra_raw),
+                }
+            else:
+                st.setdefault("dimmer", dimmer if ch_num in self._selected_channels else 0)
+                st.setdefault("rgbwauv", list(rgbwauv) if ch_num in self._selected_channels else [0, 0, 0, 0, 0, 0])
+            out[ch_key] = st
+        return out
+
+    def _show_special_context_menu(
+        self, global_pos, channels: list[int], suggested_name: str
+    ) -> None:
+        if self._show is None or self._locked or not channels:
+            return
+        menu = QMenu(self)
+        act_create = menu.addAction("Create Special LX…")
+        add_sub = menu.addMenu("Add to Special LX")
+        special_actions: dict[Any, str] = {}
+        if self._show.special_lx_cues:
+            for sp in self._show.special_lx_cues:
+                act = add_sub.addAction(sp.name)
+                special_actions[act] = sp.id
+        else:
+            empty_act = add_sub.addAction("(No Specials yet)")
+            empty_act.setEnabled(False)
+
+        chosen = menu.exec(global_pos)
+        if chosen is None:
+            return
+        states = self._snapshot_fixture_states_for_channels(channels)
+        if not states:
+            return
+        if chosen is act_create:
+            row_color = self._current_wheel_hex() if self.match_color_btn.isChecked() else None
+            self.create_special_requested.emit(states, suggested_name, row_color)
+        elif chosen in special_actions:
+            self.add_to_special_requested.emit(special_actions[chosen], states)
+
+    def _on_patch_context_menu(self, pos) -> None:
+        if self._show is None or self._locked:
+            return
+        item = self.patch_table.itemAt(pos)
+        if item is not None and not item.isSelected():
+            self.patch_table.clearSelection()
+            self.patch_table.selectRow(item.row())
+        rows = sorted({idx.row() for idx in self.patch_table.selectionModel().selectedRows()})
+        channels: list[int] = []
+        labels: list[str] = []
+        for r in rows:
+            ch_it = self.patch_table.item(r, 0)
+            lbl_it = self.patch_table.item(r, 1)
+            if ch_it is not None:
+                try:
+                    channels.append(int(ch_it.text()))
+                except ValueError:
+                    pass
+            if lbl_it is not None and lbl_it.text().strip():
+                labels.append(lbl_it.text().strip())
+        if not channels:
+            return
+        suggested = labels[0] if len(labels) == 1 else "Special LX"
+        self._show_special_context_menu(self.patch_table.viewport().mapToGlobal(pos), channels, suggested)
+
+    def _on_groups_context_menu(self, pos) -> None:
+        if self._show is None or self._locked:
+            return
+        item = self.groups_list.itemAt(pos)
+        if item is None:
+            return
+        self.groups_list.setCurrentItem(item)
+        gid = item.data(Qt.UserRole)
+        grp = next((g for g in self._show.fixture_groups if g.id == gid), None)
+        if grp is None or not grp.channel_nums:
+            return
+        self._show_special_context_menu(
+            self.groups_list.viewport().mapToGlobal(pos),
+            list(grp.channel_nums),
+            grp.name.strip() or "Special LX",
+        )
+
+    def _on_group_checklist_context_menu(self, pos) -> None:
+        if self._show is None or self._locked:
+            return
+        item = self.group_checklist.itemAt(pos)
+        if item is not None and not item.isSelected():
+            self.group_checklist.clearSelection()
+            item.setSelected(True)
+        channels: list[int] = []
+        labels: list[str] = []
+        for it in self.group_checklist.selectedItems():
+            ch_val = it.data(Qt.UserRole)
+            if ch_val is not None:
+                ch_int = int(ch_val)
+                channels.append(ch_int)
+                fx = next((f for f in self._show.patch if f.channel_num == ch_int), None)
+                if fx is not None and fx.label.strip():
+                    labels.append(fx.label.strip())
+        if not channels:
+            return
+        suggested = labels[0] if len(labels) == 1 else "Special LX"
+        self._show_special_context_menu(
+            self.group_checklist.viewport().mapToGlobal(pos), channels, suggested
+        )
 
     def _on_record_cue_clicked(self) -> None:
         if self._locked:
