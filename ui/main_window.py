@@ -3940,13 +3940,31 @@ class ShowCueMainWindow(QMainWindow):
             self.undo_stack.push(DeleteCueCommand(self.cue_model, self.engine, entries))
 
     def _export_show_bundle_dialog(self) -> None:
-        default_name = f"{self.engine.show.show_name.replace(' ', '_')}_bundle.zip"
+        safe_base = "".join(
+            ch if ch not in '<>:"/\\|?*' else "_"
+            for ch in (self.engine.show.show_name or "show")
+        ).strip(" .") or "show"
+        default_name = f"{safe_base.replace(' ', '_')}_bundle.zip"
         path, _ = QFileDialog.getSaveFileName(self, "Export Show Bundle (.zip)", default_name, "Zip Archive (*.zip)")
-        if path:
-            count = self.export_show_bundle(Path(path))
-            self.statusBar().showMessage(f"Exported show bundle with {count} media file(s) -> {Path(path).name}", 5000)
+        if not path:
+            return
+        try:
+            count, missing = self.export_show_bundle(Path(path), return_missing=True)
+        except Exception as exc:
+            QMessageBox.critical(self, "Export Failed", f"Could not export show bundle:\n{exc}")
+            return
+        if missing:
+            preview = "\n".join(f"• {m}" for m in missing[:10])
+            if len(missing) > 10:
+                preview += f"\n…and {len(missing) - 10} more."
+            QMessageBox.warning(
+                self,
+                "Missing Media Files",
+                f"Exported bundle with {count} media file(s), but {len(missing)} referenced file(s) were not found:\n\n{preview}",
+            )
+        self.statusBar().showMessage(f"Exported show bundle with {count} media file(s) -> {Path(path).name}", 5000)
 
-    def export_show_bundle(self, zip_path: Path) -> int:
+    def export_show_bundle(self, zip_path: Path, return_missing: bool = False):
         """Export a portable .zip bundle containing show.cueshow + all referenced media files."""
         import copy
         import json
@@ -3957,16 +3975,22 @@ class ShowCueMainWindow(QMainWindow):
         bundled_show = copy.deepcopy(self.engine.show)
         copied_files = 0
         seen_names: set[str] = set()
+        missing: list[str] = []
+
+        safe_show_name = "".join(
+            ch if ch not in '<>:"/\\|?*' else "_"
+            for ch in (bundled_show.show_name or "show")
+        ).strip(" .") or "show"
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             media_dir = tmp_dir / "media"
-            media_dir.mkdir(parents=True, exist_ok=True)
             for cue in bundled_show.cues:
                 if not cue.file_path:
                     continue
                 src = resolve_media_path(cue.file_path, root)
                 if src is not None and src.exists():
+                    media_dir.mkdir(parents=True, exist_ok=True)
                     dest_name = src.name
                     if dest_name in seen_names:
                         dest_name = f"{cue.id[:8]}_{src.name}"
@@ -3974,16 +3998,19 @@ class ShowCueMainWindow(QMainWindow):
                     shutil.copy2(src, media_dir / dest_name)
                     cue.file_path = f"media/{dest_name}"
                     copied_files += 1
+                else:
+                    missing.append(f"{cue.name or cue.number or cue.id[:6]}: {cue.file_path}")
 
-            show_file = tmp_dir / f"{bundled_show.show_name or 'show'}.cueshow"
+            show_file = tmp_dir / f"{safe_show_name}.cueshow"
             show_file.write_text(json.dumps(show_to_dict(bundled_show), indent=2), encoding="utf-8")
 
             zip_path.parent.mkdir(parents=True, exist_ok=True)
             with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 zf.write(show_file, arcname=show_file.name)
-                for mf in media_dir.iterdir():
-                    zf.write(mf, arcname=f"media/{mf.name}")
-        return copied_files
+                if media_dir.exists():
+                    for mf in media_dir.iterdir():
+                        zf.write(mf, arcname=f"media/{mf.name}")
+        return (copied_files, missing) if return_missing else copied_files
 
     def _jump_to_cue_dialog(self) -> None:
         text, ok = QInputDialog.getText(self, "Jump to Cue", "Cue Number:")
@@ -4031,7 +4058,7 @@ class ShowCueMainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "About QCue for Windows",
-            "<b>QCue for Windows</b> (v0.1.7)<br><br>"
+            "<b>QCue for Windows</b> (v0.1.8)<br><br>"
             "Live show control with native WASAPI audio DSP, Qt Multimedia video &amp; projection mapping, "
             "40 Hz Art-Net DMX lighting, Followspot / Joystick control, OSC/MIDI, and LAN Web Remote.<br><br>"
             "License: GNU General Public License v3.0 (GPL-3.0-or-later)<br>"

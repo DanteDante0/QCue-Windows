@@ -1372,10 +1372,9 @@ class LightInspectorWidget(QWidget):
         self.patch_table.clearSelection()
         self.patch_table.blockSignals(False)
         self._refresh_profile_combo()
-        self._chase_feedback_timer = QTimer(self)
-        self._chase_feedback_timer.setInterval(50)
-        self._chase_feedback_timer.timeout.connect(self._poll_chase_slider_feedback)
-        self._chase_feedback_timer.start()
+        if hasattr(self, "_chase_feedback_timer") and self._chase_feedback_timer is not None:
+            if not self._chase_feedback_timer.isActive():
+                self._chase_feedback_timer.start()
         self._refresh_patch_table()
         self._refresh_groups()
         self._refresh_zones()
@@ -3316,7 +3315,7 @@ class LightInspectorWidget(QWidget):
                     channel_num=int(item["channel_num"]),
                     label=str(item.get("label", f"Fixture {item['channel_num']}")),
                     profile_id=str(item.get("profile_id", "generic_dimmer_1ch")),
-                    universe=int(item.get("universe", 1)),
+                    universe=int(item.get("universe", 0)),
                     dmx_address=int(item.get("dmx_address", 1)),
                 )
             )
@@ -3333,10 +3332,9 @@ class LightInspectorWidget(QWidget):
         self._show.fixture_groups = new_groups
         self._artnet.configure_from_show(self._show)
         self._refresh_profile_combo()
-        self._chase_feedback_timer = QTimer(self)
-        self._chase_feedback_timer.setInterval(50)
-        self._chase_feedback_timer.timeout.connect(self._poll_chase_slider_feedback)
-        self._chase_feedback_timer.start()
+        if hasattr(self, "_chase_feedback_timer") and self._chase_feedback_timer is not None:
+            if not self._chase_feedback_timer.isActive():
+                self._chase_feedback_timer.start()
         self._refresh_patch_table()
         self._refresh_groups()
         self._compute_next_free_address()
