@@ -117,3 +117,7 @@ dist\QCue\QCue.exe
 ```powershell
 .venv\Scripts\python.exe -m unittest tests/test_engine.py tests/test_artnet.py tests/test_custom_fixtures_and_groups.py tests/test_show_model.py tests/test_preflight_and_ui.py -v
 ```
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0-or-later)**. See [LICENSE](LICENSE) or <https://www.gnu.org/licenses/gpl-3.0.html> for the full license text.
