@@ -992,7 +992,7 @@ class LightInspectorWidget(QWidget):
         pt_row.addWidget(QLabel("Pan:"))
         self.pan_spin = QSpinBox()
         self.pan_spin.setRange(0, 65535)
-        self.pan_spin.setSingleStep(1)
+        self.pan_spin.setSingleStep(50)
         self.pan_spin.setButtonSymbols(QSpinBox.NoButtons)
         self.pan_spin.setValue(32768)
         self.pan_spin.setFixedWidth(56)
@@ -1003,7 +1003,7 @@ class LightInspectorWidget(QWidget):
         pt_row.addWidget(QLabel("Tilt:"))
         self.tilt_spin = QSpinBox()
         self.tilt_spin.setRange(0, 65535)
-        self.tilt_spin.setSingleStep(1)
+        self.tilt_spin.setSingleStep(50)
         self.tilt_spin.setButtonSymbols(QSpinBox.NoButtons)
         self.tilt_spin.setValue(16384)
         self.tilt_spin.setFixedWidth(56)
@@ -2408,8 +2408,8 @@ class LightInspectorWidget(QWidget):
             else:
                 btn.setStyleSheet(
                     "QPushButton { font-size: 10px; padding: 2px 3px; background-color: #172b45; border: 1px solid #2c4e78; color: #c7d9f0; }"
-                    "QPushButton:checked { background-color: #1d4ed8; border: 1px solid #50C878; color: #ffffff; }"
-                    "QPushButton:hover { background-color: #254b7a; border-color: #50C878; }"
+                    "QPushButton:checked { background-color: #1e3a5f; border: 1px solid #f59e0b; color: #fde68a; }"
+                    "QPushButton:hover { background-color: #254b7a; border-color: #f59e0b; }"
                 )
             elided = fm.elidedText(zone.name, Qt.ElideRight, 62)
             btn.setText(elided)
@@ -3158,10 +3158,13 @@ class LightInspectorWidget(QWidget):
         )
         fpos = (getattr(zone, "fixture_positions", None) or {}) if zone is not None else {}
         primary_pan, primary_tilt = int(pan), int(tilt)
+        auto_saved = False
         if self._selected_channels:
             dimmer = self._dimmer_slider.value()
             rgbwauv = [s.value() for s in self._rgbwauv_sliders]
             extra_raw = {str(offset): sl.value() for offset, (sl, _lbl) in self._extra_sliders.items()}
+            if zone is not None and not isinstance(getattr(zone, "fixture_positions", None), dict):
+                zone.fixture_positions = {}
             for idx, ch_num in enumerate(self._selected_channels):
                 ch_key = str(ch_num)
                 saved = fpos.get(ch_key)
@@ -3169,6 +3172,15 @@ class LightInspectorWidget(QWidget):
                     fx_pan, fx_tilt = int(saved["pan_16bit"]), int(saved["tilt_16bit"])
                 else:
                     fx_pan, fx_tilt = int(pan), int(tilt)
+                    if zone is not None:
+                        ov_cur = self._artnet.get_live_override(ch_num)
+                        if ov_cur and ov_cur.get("pan_16bit") is not None and ov_cur.get("tilt_16bit") is not None:
+                            cur_p, cur_t = int(ov_cur["pan_16bit"]), int(ov_cur["tilt_16bit"])
+                        else:
+                            cur_p, cur_t = int(self.stage_pad.pan_16bit), int(self.stage_pad.tilt_16bit)
+                        fx_pan, fx_tilt = cur_p, cur_t
+                        zone.fixture_positions[ch_key] = {"pan_16bit": cur_p, "tilt_16bit": cur_t}
+                        auto_saved = True
                 if idx == 0:
                     primary_pan, primary_tilt = fx_pan, fx_tilt
                 base_src = (
@@ -3191,6 +3203,8 @@ class LightInspectorWidget(QWidget):
         self.stage_pad.set_pan_tilt(primary_pan, primary_tilt)
         self._set_pan_tilt_spins(primary_pan, primary_tilt)
         self._refresh_zones()
+        if auto_saved:
+            self.show_modified.emit()
 
     def _commit_controls_to_cue_and_live(
         self,

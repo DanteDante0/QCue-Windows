@@ -211,7 +211,7 @@ HELP_TOPICS: list[dict[str, Any]] = [
 <h2>Live Control &amp; Recording</h2>
 <ul>
   <li><b>HSV Color Wheel &amp; Favorites</b> — Click any of the 21 (3×7) favorite slots to save/recall colors; right-click a favorite to clear or <b>Add to Joystick Mapping</b>.</li>
-  <li><b>2D Stage Pad (16-bit Pan/Tilt)</b> — Editable <code>0–65535</code> spinboxes, persistent <b>Home</b> position (right-click to recall or reset), <b>Invert H / V</b> toggles, and editable position presets.</li>
+  <li><b>2D Stage Pad (16-bit Pan/Tilt) &amp; Position Palettes</b> — Editable <code>0–65535</code> fields (step <code>50</code>), fixed-width <b>Home</b> (save Home), <b>Reset</b> (jump to saved Home), and <b>Invert H / V</b> toggles. The 4-column scrollable blue preset grid stores <b>per-fixture coordinates</b> so selecting a mover group recalls every fixture's own position simultaneously. Preset borders glow <b>green</b> when saved for the selected fixture(s) and <b>amber</b> when not yet updated—clicking an amber preset auto-saves that fixture's current position on the first click (undoable with <kbd>Ctrl+Z</kbd>).</li>
   <li><b>Match Color Toggle</b> — Next to <b>● Record Cue</b> (ON by default). Mirrors the color wheel onto newly recorded Light Cues' cuelist row color.</li>
   <li><b>Locate &amp; Grand Master</b> — <b>Locate</b> highlights selected fixtures at full; <b>Grand Master</b> scales total output (fixed-width label prevents jitter).</li>
   <li><b>Cue Transitions</b> — Firing a Light or Chase cue automatically clears stale manual live overrides so cuelist transitions play back cleanly.</li>

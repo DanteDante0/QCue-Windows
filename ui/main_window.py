@@ -4058,7 +4058,7 @@ class ShowCueMainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "About QCue for Windows",
-            "<b>QCue for Windows</b> (v0.1.9)<br><br>"
+            "<b>QCue for Windows</b> (v0.1.10)<br><br>"
             "Live show control with native WASAPI audio DSP, Qt Multimedia video &amp; projection mapping, "
             "40 Hz Art-Net DMX lighting, Followspot / Joystick control, OSC/MIDI, and LAN Web Remote.<br><br>"
             "License: GNU General Public License v3.0 (GPL-3.0-or-later)<br>"
