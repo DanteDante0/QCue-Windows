@@ -12,7 +12,7 @@ from typing import Any
 import uuid
 
 from PySide6.QtCore import QItemSelectionModel, QPointF, QSettings, QStringListModel, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QConicalGradient, QPainter, QPen, QRadialGradient
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QFont, QFontMetrics, QPainter, QPen, QRadialGradient
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSlider,
     QSpinBox,
     QTabWidget,
@@ -987,42 +988,55 @@ class LightInspectorWidget(QWidget):
         self.stage_pad = StagePad2D()
         right_layout.addWidget(self.stage_pad, 1)
         pt_row = QHBoxLayout()
-        pt_row.setSpacing(6)
+        pt_row.setSpacing(4)
         pt_row.addWidget(QLabel("Pan:"))
         self.pan_spin = QSpinBox()
         self.pan_spin.setRange(0, 65535)
         self.pan_spin.setSingleStep(1)
+        self.pan_spin.setButtonSymbols(QSpinBox.NoButtons)
         self.pan_spin.setValue(32768)
-        self.pan_spin.setFixedWidth(74)
+        self.pan_spin.setFixedWidth(56)
+        self.pan_spin.setAlignment(Qt.AlignCenter)
         self.pan_spin.setToolTip("16-bit Pan (0–65535)")
         pt_row.addWidget(self.pan_spin)
-        pt_row.addSpacing(6)
+        pt_row.addSpacing(4)
         pt_row.addWidget(QLabel("Tilt:"))
         self.tilt_spin = QSpinBox()
         self.tilt_spin.setRange(0, 65535)
         self.tilt_spin.setSingleStep(1)
+        self.tilt_spin.setButtonSymbols(QSpinBox.NoButtons)
         self.tilt_spin.setValue(16384)
-        self.tilt_spin.setFixedWidth(74)
+        self.tilt_spin.setFixedWidth(56)
+        self.tilt_spin.setAlignment(Qt.AlignCenter)
         self.tilt_spin.setToolTip("16-bit Tilt (0–65535)")
         pt_row.addWidget(self.tilt_spin)
         pt_row.addSpacing(4)
         self.home_pt_btn = QPushButton("Home")
         self.home_pt_btn.setFixedWidth(56)
+        self.home_pt_btn.setStyleSheet("padding: 2px 6px;")
         self.home_pt_btn.setToolTip(
             "Save current Pan/Tilt as Home (recalled on bootup).\n"
             "Right-click to go to Home or reset to default."
         )
         self.home_pt_btn.setContextMenuPolicy(Qt.CustomContextMenu)
         pt_row.addWidget(self.home_pt_btn)
+        self.reset_pt_btn = QPushButton("Reset")
+        self.reset_pt_btn.setFixedWidth(48)
+        self.reset_pt_btn.setStyleSheet("padding: 2px 6px;")
+        self.reset_pt_btn.setToolTip("Move selected fixture(s) to the saved Home Pan/Tilt position")
+        pt_row.addWidget(self.reset_pt_btn)
         pt_row.addStretch(1)
         right_layout.addLayout(pt_row)
         inv_row = QHBoxLayout()
-        inv_row.setSpacing(6)
+        inv_row.setSpacing(4)
         self.invert_h_chk = make_toggle_button("Invert H (Pan)")
+        self.invert_h_chk.setStyleSheet("padding: 2px 6px;")
         self.invert_h_chk.setToolTip("Invert horizontal pad direction for Pan")
         self.invert_v_chk = make_toggle_button("Invert V (Tilt)")
+        self.invert_v_chk.setStyleSheet("padding: 2px 6px;")
         self.invert_v_chk.setToolTip("Invert vertical pad direction for Tilt")
         self.joy_arm_btn = make_toggle_button("Joystick")
+        self.joy_arm_btn.setStyleSheet("padding: 2px 6px;")
         self.joy_arm_btn.setToolTip(
             "Arm Followspot Joystick when this Light Cue triggers (Off = cue controls light; On = Joystick controls light)"
         )
@@ -1031,9 +1045,22 @@ class LightInspectorWidget(QWidget):
         inv_row.addWidget(self.joy_arm_btn)
         inv_row.addStretch(1)
         right_layout.addLayout(inv_row)
-        self.zone_row = QHBoxLayout()
-        right_layout.addLayout(self.zone_row)
+        zone_scroll = QScrollArea()
+        zone_scroll.setWidgetResizable(True)
+        zone_scroll.setFrameShape(QScrollArea.NoFrame)
+        zone_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        zone_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        zone_scroll.setMinimumHeight(34)
+        zone_scroll.setMaximumHeight(78)
+        self._zone_container = QWidget()
+        self.zone_row = QGridLayout(self._zone_container)
+        self.zone_row.setContentsMargins(0, 0, 2, 0)
+        self.zone_row.setSpacing(3)
+        self.zone_row.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        zone_scroll.setWidget(self._zone_container)
+        right_layout.addWidget(zone_scroll)
         zone_crud_row = QHBoxLayout()
+        zone_crud_row.setSpacing(4)
         self.add_zone_btn = QPushButton("+ Preset")
         self.add_zone_btn.setToolTip("Save current Pan/Tilt as a new moving head preset")
         self.update_zone_btn = QPushButton("Update")
@@ -1043,6 +1070,7 @@ class LightInspectorWidget(QWidget):
         self.remove_zone_btn = QPushButton("Remove")
         self.remove_zone_btn.setToolTip("Remove selected moving head preset")
         for zb in (self.add_zone_btn, self.update_zone_btn, self.rename_zone_btn, self.remove_zone_btn):
+            zb.setStyleSheet("padding: 2px 6px;")
             zone_crud_row.addWidget(zb)
         right_layout.addLayout(zone_crud_row)
         self._active_zone_id: str | None = None
@@ -1110,6 +1138,7 @@ class LightInspectorWidget(QWidget):
         self.tilt_spin.valueChanged.connect(lambda _v: self._on_pan_tilt_spin_changed())
         self.home_pt_btn.clicked.connect(self._save_home_pan_tilt)
         self.home_pt_btn.customContextMenuRequested.connect(self._home_pt_context_menu)
+        self.reset_pt_btn.clicked.connect(self._go_to_home_pan_tilt)
         self.invert_h_chk.toggled.connect(self._on_pad_invert_toggled)
         self.invert_v_chk.toggled.connect(self._on_pad_invert_toggled)
         self.joy_arm_btn.toggled.connect(self._on_pad_joystick_toggled)
@@ -1407,6 +1436,7 @@ class LightInspectorWidget(QWidget):
             else:
                 self.joy_arm_btn.setChecked(False)
             self._load_selected_fixture_into_controls()
+            self._refresh_zones()
         finally:
             self._updating_ui = False
 
@@ -2354,14 +2384,65 @@ class LightInspectorWidget(QWidget):
                 item.widget().deleteLater()
         if self._show is None:
             return
-        for zone in self._show.zones:
-            btn = QPushButton(zone.name)
+        sel_keys = [str(ch) for ch in self._selected_channels]
+        cols = 4
+        for c in range(cols):
+            self.zone_row.setColumnStretch(c, 1)
+        btn_font = QFont(self.font())
+        btn_font.setPixelSize(10)
+        fm = QFontMetrics(btn_font)
+        for idx, zone in enumerate(self._show.zones):
+            btn = QPushButton()
             btn.setCheckable(True)
             btn.setChecked(zone.id == self._active_zone_id)
+            btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            fpos = getattr(zone, "fixture_positions", None) or {}
+            has_sel = bool(sel_keys) and all(k in fpos for k in sel_keys)
+            has_some = bool(sel_keys) and any(k in fpos for k in sel_keys)
+            if has_sel:
+                btn.setStyleSheet(
+                    "QPushButton { font-size: 10px; padding: 2px 3px; background-color: #1e3a5f; border: 1px solid #50C878; color: #dbeafe; }"
+                    "QPushButton:checked { background-color: #1d4ed8; border: 1px solid #50C878; color: #ffffff; }"
+                    "QPushButton:hover { background-color: #254b7a; border-color: #50C878; }"
+                )
+            else:
+                btn.setStyleSheet(
+                    "QPushButton { font-size: 10px; padding: 2px 3px; background-color: #172b45; border: 1px solid #2c4e78; color: #c7d9f0; }"
+                    "QPushButton:checked { background-color: #1d4ed8; border: 1px solid #50C878; color: #ffffff; }"
+                    "QPushButton:hover { background-color: #254b7a; border-color: #50C878; }"
+                )
+            elided = fm.elidedText(zone.name, Qt.ElideRight, 62)
+            btn.setText(elided)
+            saved_cnt = len(fpos)
+            if saved_cnt > 0:
+                status = "all selected saved" if has_sel else ("partial selection saved" if has_some else f"{saved_cnt} fixture(s) saved")
+                btn.setToolTip(f"{zone.name}\n{saved_cnt} fixture position(s) stored ({status})")
+            else:
+                btn.setToolTip(f"{zone.name}\nGlobal fallback: Pan {zone.pan_16bit}, Tilt {zone.tilt_16bit}")
             btn.clicked.connect(
                 lambda _checked=False, p=zone.pan_16bit, t=zone.tilt_16bit, zid=zone.id: self._apply_zone(p, t, zid)
             )
-            self.zone_row.addWidget(btn)
+            self.zone_row.addWidget(btn, idx // cols, idx % cols)
+
+    def _capture_selected_fixture_positions(self) -> dict[str, dict[str, int]]:
+        """Capture each selected fixture's current 16-bit Pan/Tilt for Position Palette storage."""
+        out: dict[str, dict[str, int]] = {}
+        fallback_pan = int(self.stage_pad.pan_16bit)
+        fallback_tilt = int(self.stage_pad.tilt_16bit)
+        for ch_num in self._selected_channels:
+            ch_key = str(ch_num)
+            ov = self._artnet.get_live_override(ch_num)
+            if ov and ov.get("pan_16bit") is not None and ov.get("tilt_16bit") is not None:
+                p, t = int(ov["pan_16bit"]), int(ov["tilt_16bit"])
+            elif len(self._selected_channels) == 1:
+                p, t = fallback_pan, fallback_tilt
+            else:
+                try:
+                    p, t = self._artnet.get_fixture_current_pan_tilt(ch_num)
+                except Exception:
+                    p, t = fallback_pan, fallback_tilt
+            out[ch_key] = {"pan_16bit": max(0, min(65535, p)), "tilt_16bit": max(0, min(65535, t))}
+        return out
 
     def _current_zone(self) -> StageZone | None:
         if self._show is None or not self._show.zones:
@@ -2383,11 +2464,13 @@ class LightInspectorWidget(QWidget):
         )
         if not ok or not name.strip():
             return
+        fpos = self._capture_selected_fixture_positions()
         z = StageZone(
             id=uuid.uuid4().hex[:8],
             name=name.strip(),
             pan_16bit=int(self.stage_pad.pan_16bit),
             tilt_16bit=int(self.stage_pad.tilt_16bit),
+            fixture_positions=fpos,
         )
         self._show.zones.append(z)
         self._active_zone_id = z.id
@@ -2398,8 +2481,14 @@ class LightInspectorWidget(QWidget):
         z = self._current_zone()
         if z is None or self._locked:
             return
-        z.pan_16bit = int(self.stage_pad.pan_16bit)
-        z.tilt_16bit = int(self.stage_pad.tilt_16bit)
+        fpos = self._capture_selected_fixture_positions()
+        if not isinstance(getattr(z, "fixture_positions", None), dict):
+            z.fixture_positions = {}
+        if fpos:
+            z.fixture_positions.update(fpos)
+        if len(self._selected_channels) <= 1:
+            z.pan_16bit = int(self.stage_pad.pan_16bit)
+            z.tilt_16bit = int(self.stage_pad.tilt_16bit)
         self._active_zone_id = z.id
         self._refresh_zones()
         self.show_modified.emit()
@@ -2606,6 +2695,7 @@ class LightInspectorWidget(QWidget):
         self._update_core_slider_visibility()
         self._rebuild_extra_channel_sliders()
         self._load_selected_fixture_into_controls()
+        self._refresh_zones()
         if self.locate_btn.isChecked():
             self._artnet.set_locate_channels(set(self._selected_channels))
         if getattr(self, "joystick_panel", None) is not None:
@@ -3013,6 +3103,11 @@ class LightInspectorWidget(QWidget):
         self.home_pt_btn.setText("Saved")
         QTimer.singleShot(1200, lambda: self.home_pt_btn.setText("Home"))
 
+    def _go_to_home_pan_tilt(self) -> None:
+        self.stage_pad.set_pan_tilt(self._home_pan, self._home_tilt)
+        self._set_pan_tilt_spins(self._home_pan, self._home_tilt)
+        self._commit_controls_to_cue_and_live(pan_tilt=(self._home_pan, self._home_tilt))
+
     def _home_pt_context_menu(self, pos) -> None:
         menu = QMenu(self.home_pt_btn)
         go_act = menu.addAction(f"Go to Home ({self._home_pan}, {self._home_tilt})")
@@ -3056,10 +3151,46 @@ class LightInspectorWidget(QWidget):
 
     def _apply_zone(self, pan: int, tilt: int, zone_id: str) -> None:
         self._active_zone_id = zone_id
+        zone = (
+            next((z for z in self._show.zones if z.id == zone_id), None)
+            if self._show is not None
+            else None
+        )
+        fpos = (getattr(zone, "fixture_positions", None) or {}) if zone is not None else {}
+        primary_pan, primary_tilt = int(pan), int(tilt)
+        if self._selected_channels:
+            dimmer = self._dimmer_slider.value()
+            rgbwauv = [s.value() for s in self._rgbwauv_sliders]
+            extra_raw = {str(offset): sl.value() for offset, (sl, _lbl) in self._extra_sliders.items()}
+            for idx, ch_num in enumerate(self._selected_channels):
+                ch_key = str(ch_num)
+                saved = fpos.get(ch_key)
+                if isinstance(saved, dict) and "pan_16bit" in saved and "tilt_16bit" in saved:
+                    fx_pan, fx_tilt = int(saved["pan_16bit"]), int(saved["tilt_16bit"])
+                else:
+                    fx_pan, fx_tilt = int(pan), int(tilt)
+                if idx == 0:
+                    primary_pan, primary_tilt = fx_pan, fx_tilt
+                base_src = (
+                    self._artnet.get_live_override(ch_num)
+                    if (getattr(self, "_cue_dirty", False) and self._artnet.get_live_override(ch_num))
+                    else (self._cue.fixture_states.get(ch_key, {}) if self._cue else {})
+                )
+                existing = dict(base_src)
+                existing.setdefault("dimmer", dimmer)
+                existing.setdefault("rgbwauv", list(rgbwauv))
+                existing["pan_16bit"] = fx_pan
+                existing["tilt_16bit"] = fx_tilt
+                existing["zone_id"] = zone_id
+                merged_raw = dict(existing.get("raw_channels") or {})
+                merged_raw.update(extra_raw)
+                existing["raw_channels"] = merged_raw
+                self._artnet.set_live_override(ch_num, existing)
+            if self._cue is not None and not self._locked:
+                self._mark_cue_dirty()
+        self.stage_pad.set_pan_tilt(primary_pan, primary_tilt)
+        self._set_pan_tilt_spins(primary_pan, primary_tilt)
         self._refresh_zones()
-        self.stage_pad.set_pan_tilt(pan, tilt)
-        self._set_pan_tilt_spins(pan, tilt)
-        self._commit_controls_to_cue_and_live(pan_tilt=(pan, tilt), zone_id=zone_id)
 
     def _commit_controls_to_cue_and_live(
         self,

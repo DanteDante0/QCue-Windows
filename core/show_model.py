@@ -503,12 +503,13 @@ class PatchedFixture:
 
 @dataclass
 class StageZone:
-    """Calibrated 16-bit pan/tilt preset for moving heads."""
+    """Calibrated 16-bit pan/tilt preset (Position Palette) for moving heads."""
 
     id: str
     name: str
     pan_16bit: int = 32768
     tilt_16bit: int = 16384
+    fixture_positions: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 @dataclass
