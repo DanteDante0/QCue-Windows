@@ -225,6 +225,7 @@ class ArtNetEngine:
         self._last_error: str | None = None
         self._packets_sent: int = 0
         self._on_status_change: Callable[[bool, str | None], None] | None = None
+        self._pre_frame_callback: Callable[[int], None] | None = None
 
     @property
     def profiles(self) -> dict[str, dict[str, Any]]:
@@ -251,6 +252,10 @@ class ArtNetEngine:
     def set_status_callback(self, cb: Callable[[bool, str | None], None] | None) -> None:
         """Register callback invoked when socket health changes."""
         self._on_status_change = cb
+
+    def set_pre_frame_callback(self, cb: Callable[[int], None] | None) -> None:
+        """Register callback invoked at the start of every 40Hz Art-Net frame (outside lock)."""
+        self._pre_frame_callback = cb
 
     def configure_from_show(self, show: Show) -> None:
         """Bind patch, custom profiles, universes, and network settings from a Show model."""
@@ -347,13 +352,35 @@ class ArtNetEngine:
         """Highlight selected fixtures at full white/center for stage calibration."""
         with self._lock:
             self._locate_channels = set(channel_nums)
+            if self._locate_channels:
+                self._panic_active = False
+                self._panic_dimmer_scale = 1.0
+
+    def reset_for_show(self, show: Show) -> None:
+        """Full state reset when switching shows (prevents stale DMX/Special/Profile leaks)."""
+        with self._lock:
+            self._active_cues.clear()
+            self._active_chases.clear()
+            self._active_specials.clear()
+            self._live_overrides.clear()
+            self._followspot_overrides.clear()
+            self._locate_channels.clear()
+            self._panic_active = False
+            self._panic_dimmer_scale = 1.0
+            self._panic_saved_dimmers.clear()
+            self._panic_paused_cues.clear() if hasattr(self, "_panic_paused_cues") else None
+            self._universes = {0: bytearray(512)}
+            self._last_sent_universes.clear()
+            self._last_heartbeat_ns.clear()
+            self._profiles = load_fixture_profiles()
+            self.configure_from_show(show)
 
     def set_live_override(self, channel_num: int, state: dict[str, Any]) -> None:
         """Apply immediate inspector values (slider/HSV/Stage Pad) over active cues."""
         with self._lock:
             self._panic_active = False
             self._panic_dimmer_scale = 1.0
-            self._live_overrides[str(channel_num)] = dict(state)
+            self._live_overrides[str(channel_num)] = copy.deepcopy(state)
 
     def get_live_override(self, channel_num: int) -> dict[str, Any]:
         """Return the current manual override dictionary for channel_num, if any."""
@@ -622,7 +649,7 @@ class ArtNetEngine:
                 started_ns=now,
                 fade_time_ms=max(0, int(fade_time_ms)),
                 fade_curve=fade_curve,
-                target_states={str(k): dict(v) for k, v in fixture_states.items()},
+                target_states={str(k): copy.deepcopy(v) for k, v in fixture_states.items()},
                 start_channel_values=snapshot,
                 order_seq=self._ltp_order_counter,
             )
@@ -710,18 +737,20 @@ class ArtNetEngine:
         """Fade ONLY dimmer/intensity channels to 0 while holding Pan/Tilt/Color stationary."""
         now = time.monotonic_ns() if now_ns is None else now_ns
         with self._lock:
-            # Freeze all active cue fades so LTP attributes stay parked in place
-            for cue in self._active_cues.values():
+            self._panic_paused_cues: set[str] = set()
+            # Freeze running cue fades so LTP attributes stay parked (remember which ones we paused)
+            for cid, cue in self._active_cues.items():
                 if not cue.paused:
                     cue.paused = True
                     cue.paused_elapsed_ns = max(0, now - cue.started_ns)
-            if duration_ms <= 0:
-                self.hard_blackout()
-                return
+                    self._panic_paused_cues.add(cid)
             self._panic_saved_dimmers = {
                 cid: {k: st.get("dimmer") for k, st in cue.target_states.items()}
                 for cid, cue in self._active_cues.items()
             }
+            if duration_ms <= 0:
+                self.hard_blackout()
+                return
             self._panic_active = True
             self._panic_start_ns = now
             self._panic_duration_ms = int(duration_ms)
@@ -731,13 +760,16 @@ class ArtNetEngine:
         with self._lock:
             self._panic_active = False
             self._panic_dimmer_scale = 1.0
+            paused_by_panic = getattr(self, "_panic_paused_cues", set())
             for cid, cue in self._active_cues.items():
                 saved = self._panic_saved_dimmers.get(cid, {})
                 for k, dim in saved.items():
                     if k in cue.target_states and dim is not None:
                         cue.target_states[k]["dimmer"] = dim
-                cue.paused = False
+                if cid in paused_by_panic:
+                    cue.paused = False
             self._panic_saved_dimmers.clear()
+            paused_by_panic.clear()
 
     def hard_blackout(self) -> None:
         """Instantaneous dimmer blackout while preserving last Pan/Tilt LTP positions."""
@@ -862,11 +894,14 @@ class ArtNetEngine:
                 profile = self._profiles.get(fixture.profile_id)
                 if not profile:
                     continue
-                is_virtual_dimmer = bool(profile.get("virtual_dimmer", False))
                 ch_key = str(fixture.channel_num)
                 uni = max(0, int(fixture.universe))
                 buf = self._universes.setdefault(uni, bytearray(512))
                 base = max(0, int(fixture.dmx_address) - 1)
+                role_slots = {
+                    str(c.get("role", "raw")): base + int(c.get("offset", 0))
+                    for c in profile.get("channels", [])
+                }
 
                 # Step 1: HTP merge dimmer for this fixture (also feeds virtual dimmers)
                 htp_dimmer: int = 0
@@ -957,10 +992,36 @@ class ArtNetEngine:
                         st = cue.target_states.get(ch_key)
                         if not st:
                             continue
+                        progress = self._cue_progress(cue, now)
+                        if role in ("pan_coarse", "pan_fine") and "pan_16bit" in st:
+                            p_target = max(0, min(65535, int(st["pan_16bit"])))
+                            pc_slot = role_slots.get("pan_coarse")
+                            pf_slot = role_slots.get("pan_fine")
+                            def_p = self._home_pan_16bit if self._home_pan_16bit is not None else 32768
+                            def_pc, def_pf = split_16bit(def_p)
+                            s_pc = cue.start_channel_values.get((uni, pc_slot), def_pc) if pc_slot is not None else def_pc
+                            s_pf = cue.start_channel_values.get((uni, pf_slot), def_pf) if pf_slot is not None else def_pf
+                            p_start = (s_pc << 8) | s_pf
+                            p_cur = max(0, min(65535, int(round(ease_value(p_start, p_target, progress, cue.fade_curve)))))
+                            cur_pc, cur_pf = split_16bit(p_cur)
+                            ltp_val = cur_pc if role == "pan_coarse" else cur_pf
+                            continue
+                        if role in ("tilt_coarse", "tilt_fine") and "tilt_16bit" in st:
+                            t_target = max(0, min(65535, int(st["tilt_16bit"])))
+                            tc_slot = role_slots.get("tilt_coarse")
+                            tf_slot = role_slots.get("tilt_fine")
+                            def_t = self._home_tilt_16bit if self._home_tilt_16bit is not None else 16384
+                            def_tc, def_tf = split_16bit(def_t)
+                            s_tc = cue.start_channel_values.get((uni, tc_slot), def_tc) if tc_slot is not None else def_tc
+                            s_tf = cue.start_channel_values.get((uni, tf_slot), def_tf) if tf_slot is not None else def_tf
+                            t_start = (s_tc << 8) | s_tf
+                            t_cur = max(0, min(65535, int(round(ease_value(t_start, t_target, progress, cue.fade_curve)))))
+                            cur_tc, cur_tf = split_16bit(t_cur)
+                            ltp_val = cur_tc if role == "tilt_coarse" else cur_tf
+                            continue
                         target_v = self._extract_target_role_value(st, role, offset)
                         if target_v is None:
                             continue
-                        progress = self._cue_progress(cue, now)
                         start_v = cue.start_channel_values.get((uni, idx), default_val)
                         ltp_val = int(round(ease_value(start_v, target_v, progress, cue.fade_curve)))
 
@@ -995,14 +1056,6 @@ class ArtNetEngine:
                             ltp_val = 0
 
                     final_v = default_val if ltp_val is None else ltp_val
-                    if is_virtual_dimmer and role in COLOR_ROLES:
-                        # Virtual dimmer scales color channels when fixture lacks hardware dimmer
-                        dim_scale = (
-                            (htp_dimmer / 255.0)
-                            if has_dimmer_value or ch_key in self._live_overrides or ch_key in self._followspot_overrides
-                            else 0.0
-                        )
-                        final_v = int(round(final_v * dim_scale * master_dimmer))
 
                     cur_val = float(max(0, min(255, final_v)))
                     for sp, w in ordered_specials:
@@ -1012,9 +1065,6 @@ class ArtNetEngine:
                         sp_v = self._extract_target_role_value(st, role, offset)
                         if sp_v is None:
                             continue
-                        if is_virtual_dimmer and role in COLOR_ROLES:
-                            sp_dim = float(max(0, min(255, int(st.get("dimmer", 255))))) / 255.0
-                            sp_v = int(round(sp_v * sp_dim))
                         cur_val = cur_val + (float(sp_v) - cur_val) * w
 
                     if fixture.channel_num in self._locate_channels:
@@ -1061,6 +1111,9 @@ class ArtNetEngine:
     def dispatch_once(self, now_ns: int | None = None) -> int:
         """Evaluate one frame and transmit changed or heartbeat ArtDmx packets."""
         now = time.monotonic_ns() if now_ns is None else now_ns
+        pre_cb = self._pre_frame_callback
+        if pre_cb is not None:
+            pre_cb(now)
         sent_count = 0
         with self._lock:
             self.evaluate_frame(now)

@@ -127,7 +127,7 @@ def run_preflight(
                         )
 
             if cue.type == "audio" and cache_dir is not None:
-                if not any(cache_dir.glob(f"{resolved.stem}_*.peaks")) and not cache_dir.exists():
+                if not cache_dir.exists() or not any(cache_dir.glob(f"{resolved.stem}_*.peaks")):
                     issues.append(
                         PreflightIssue(
                             severity="info",

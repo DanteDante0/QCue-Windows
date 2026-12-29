@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.joystick_engine import JoystickEngine
+from core.joystick_engine import WEB_REMOTE_DEVICE_ID, JoystickEngine
 from core.joystick_profiles import (
     apply_profile_to_slot,
     default_color_steps,
@@ -237,11 +237,6 @@ class JoystickPanelWidget(QWidget):
         self.profile_combo = QComboBox()
         self.profile_combo.setToolTip("Joystick mapping & calibration profile")
         prof_row.addWidget(self.profile_combo, 1)
-        self.apply_prof_btn = QPushButton("Apply")
-        self.apply_prof_btn.setToolTip("Apply the newly selected profile to this spot slot")
-        self.apply_prof_btn.setStyleSheet(
-            "QPushButton:disabled { color: #55635A; background-color: #131814; border: 1px solid #222B24; }"
-        )
         self.save_prof_btn = QPushButton("Save As…")
         self.del_prof_btn = QPushButton("Del")
         self.del_prof_btn.setStyleSheet(
@@ -249,7 +244,6 @@ class JoystickPanelWidget(QWidget):
         )
         self.autolink_btn = QPushButton("Auto-Link")
         self.autolink_btn.setToolTip("Auto-link moving-head fixtures and Joystick profiles")
-        prof_row.addWidget(self.apply_prof_btn)
         prof_row.addWidget(self.save_prof_btn)
         prof_row.addWidget(self.del_prof_btn)
         prof_row.addWidget(self.autolink_btn)
@@ -484,14 +478,23 @@ class JoystickPanelWidget(QWidget):
         self.capture_hint_lbl.setStyleSheet("color: #8EA395; font-size: 11px;")
         map_l.addWidget(self.capture_hint_lbl)
 
-        self.map_table = QTableWidget(0, 6)
-        self.map_table.setHorizontalHeaderLabels(["Input", "Parameter / Utility", "Mode", "Value", "Press", "Time"])
-        self.map_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        self.map_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        self.map_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.map_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        self.map_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeToContents)
-        self.map_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeToContents)
+        self.map_table = QTableWidget(0, 7)
+        self.map_table.setHorizontalHeaderLabels(["Input", "Parameter", "Mode", "Value", "Press", "Time", "Color"])
+        hdr = self.map_table.horizontalHeader()
+        hdr.setMinimumSectionSize(38)
+        hdr.setSectionResizeMode(0, QHeaderView.Fixed)
+        hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+        hdr.setSectionResizeMode(2, QHeaderView.Fixed)
+        hdr.setSectionResizeMode(3, QHeaderView.Fixed)
+        hdr.setSectionResizeMode(4, QHeaderView.Fixed)
+        hdr.setSectionResizeMode(5, QHeaderView.Fixed)
+        hdr.setSectionResizeMode(6, QHeaderView.Fixed)
+        self.map_table.setColumnWidth(0, 52)
+        self.map_table.setColumnWidth(2, 52)
+        self.map_table.setColumnWidth(3, 50)
+        self.map_table.setColumnWidth(4, 60)
+        self.map_table.setColumnWidth(5, 54)
+        self.map_table.setColumnWidth(6, 42)
         self.map_table.verticalHeader().setVisible(False)
         self.map_table.setSelectionBehavior(QTableWidget.SelectRows)
         map_l.addWidget(self.map_table, 1)
@@ -599,8 +602,7 @@ class JoystickPanelWidget(QWidget):
         self.slot_enable_chk.toggled.connect(self._on_controls_changed)
         self.override_btn.toggled.connect(self._on_override_toggled)
 
-        self.profile_combo.currentIndexChanged.connect(lambda _i: self._update_profile_buttons_state())
-        self.apply_prof_btn.clicked.connect(self._apply_selected_profile)
+        self.profile_combo.currentIndexChanged.connect(lambda _i: self._on_profile_combo_changed())
         self.save_prof_btn.clicked.connect(self._save_profile_as)
         self.del_prof_btn.clicked.connect(self._delete_selected_profile)
         self.autolink_btn.clicked.connect(self._auto_link_slots)
@@ -709,12 +711,23 @@ class JoystickPanelWidget(QWidget):
         self._update_profile_buttons_state()
 
     def _update_profile_buttons_state(self) -> None:
-        slot = self._current_slot()
         sel_pid = str(self.profile_combo.currentData() or "")
-        cur_pid = str(slot.get("profile_id") or "") if slot is not None else ""
-        # Disable Apply unless user actually chose a different profile than the slot's active one
-        self.apply_prof_btn.setEnabled(bool(slot is not None and sel_pid and sel_pid != cur_pid))
         self.del_prof_btn.setEnabled(bool(sel_pid and sel_pid in self._user_profile_ids))
+
+    def _on_profile_combo_changed(self) -> None:
+        if self._syncing:
+            self._update_profile_buttons_state()
+            return
+        slot = self._current_slot()
+        if slot is None:
+            self._update_profile_buttons_state()
+            return
+        sel_pid = str(self.profile_combo.currentData() or "")
+        cur_pid = str(slot.get("profile_id") or "")
+        if sel_pid and sel_pid != cur_pid:
+            self._apply_selected_profile()
+        else:
+            self._update_profile_buttons_state()
 
     def _refresh_devices(self, rescan: bool = True) -> None:
         devs = self._joy.refresh_devices() if rescan else self._joy.get_devices()
@@ -813,8 +826,8 @@ class JoystickPanelWidget(QWidget):
             self.curve_slider.setValue(max(10, min(35, cv)))
             self.curve_val_lbl.setText(f"{self.curve_slider.value() / 10.0:.1f}")
 
-            self.pan_axis_spin.setValue(int(slot.get("pan_axis", 0) or 0))
-            self.tilt_axis_spin.setValue(int(slot.get("tilt_axis", 1) or 1))
+            self.pan_axis_spin.setValue(int(slot["pan_axis"]) if slot.get("pan_axis") is not None else 0)
+            self.tilt_axis_spin.setValue(int(slot["tilt_axis"]) if slot.get("tilt_axis") is not None else 1)
             self.inv_pan_chk.setChecked(bool(slot.get("invert_pan", False)))
             self.inv_tilt_chk.setChecked(bool(slot.get("invert_tilt", False)))
 
@@ -823,10 +836,10 @@ class JoystickPanelWidget(QWidget):
             self.trig_dim_combo.setCurrentIndex(max(0, t_idx))
             self.trig_inv_chk.setChecked(bool(slot.get("trigger_dimmer_invert", False)))
 
-            self.pan_min_spin.setValue(int(slot.get("pan_min", 0) or 0))
-            self.pan_max_spin.setValue(int(slot.get("pan_max", 65535) or 65535))
-            self.tilt_min_spin.setValue(int(slot.get("tilt_min", 0) or 0))
-            self.tilt_max_spin.setValue(int(slot.get("tilt_max", 65535) or 65535))
+            self.pan_min_spin.setValue(int(slot["pan_min"]) if slot.get("pan_min") is not None else 0)
+            self.pan_max_spin.setValue(int(slot["pan_max"]) if slot.get("pan_max") is not None else 65535)
+            self.tilt_min_spin.setValue(int(slot["tilt_min"]) if slot.get("tilt_min") is not None else 0)
+            self.tilt_max_spin.setValue(int(slot["tilt_max"]) if slot.get("tilt_max") is not None else 65535)
 
             hs = slot.get("hot_strobe") or default_hot_strobe()
             self.hs_role_combo.setCurrentText(str(hs.get("channel_role") or "strobe"))
@@ -1061,6 +1074,7 @@ class JoystickPanelWidget(QWidget):
         prof = next((p for p in self._profiles if p.get("id") == pid), None)
         if prof is not None:
             apply_profile_to_slot(slot, prof)
+            self._joy._sync_slot_activation()
             self._sync_slot_to_ui()
             self.modified.emit()
 
@@ -1218,27 +1232,118 @@ class JoystickPanelWidget(QWidget):
             return list(self._param_provider(ch))
         return [("dimmer", "Dimmer", 255)]
 
+    @staticmethod
+    def _is_web_remote_slot(slot: dict[str, Any]) -> bool:
+        if str(slot.get("profile_id") or "").strip() == "web_remote_followspot":
+            return True
+        if str(slot.get("device_id") or "").strip() == WEB_REMOTE_DEVICE_ID:
+            return True
+        for m in slot.get("mappings") or []:
+            if isinstance(m, dict) and str(m.get("input_code") or "").startswith("web:"):
+                return True
+        return False
+
+    def _style_map_color_btn(self, btn: QPushButton, hex_color: str) -> None:
+        hx = (hex_color or "").strip()
+        btn.setProperty("color_hex", hx)
+        if hx and QColor(hx).isValid():
+            btn.setStyleSheet(
+                f"QPushButton {{ background-color: {hx}; border: 1px solid #99a3ad; border-radius: 3px; }}"
+                f"QPushButton:hover {{ border: 1px solid #ffffff; }}"
+            )
+            btn.setToolTip(f"Button color: {hx} (Click to change, right-click to clear)")
+        else:
+            btn.setStyleSheet(
+                "QPushButton { background-color: #252c37; border: 1px dashed #5d6978; border-radius: 3px; }"
+                "QPushButton:hover { border: 1px solid #50C878; }"
+            )
+            btn.setToolTip("Click to pick button color (right-click to clear)")
+
+    def _set_color_picker_cell(self, row: int, m: dict[str, Any]) -> None:
+        wrap = QWidget()
+        hl = QHBoxLayout(wrap)
+        hl.setContentsMargins(2, 2, 2, 2)
+        hl.setAlignment(Qt.AlignCenter)
+        btn = QPushButton("")
+        btn.setFixedSize(26, 20)
+        btn.setCursor(Qt.PointingHandCursor)
+        btn.setContextMenuPolicy(Qt.CustomContextMenu)
+        self._style_map_color_btn(btn, str(m.get("color") or ""))
+        btn.clicked.connect(lambda _chk=False, r=row, b=btn: self._pick_mapping_color(r, b))
+        btn.customContextMenuRequested.connect(lambda _pos, r=row, b=btn: self._clear_mapping_color(r, b))
+        hl.addWidget(btn)
+        self.map_table.setCellWidget(row, 6, wrap)
+
+    def _pick_mapping_color(self, row: int, btn: QPushButton) -> None:
+        slot = self._current_slot()
+        if slot is None:
+            return
+        cur_hex = str(btn.property("color_hex") or "").strip()
+        initial = QColor(cur_hex) if cur_hex and QColor(cur_hex).isValid() else QColor("#3b82f6")
+        col = QColorDialog.getColor(initial, self, f"Button {row + 1} Color")
+        if col.isValid():
+            self._style_map_color_btn(btn, col.name())
+            self._save_mappings_from_table(row)
+
+    def _clear_mapping_color(self, row: int, btn: QPushButton) -> None:
+        slot = self._current_slot()
+        if slot is None:
+            return
+        self._style_map_color_btn(btn, "")
+        self._save_mappings_from_table(row)
+
     def _rebuild_mappings_table(self, slot: dict[str, Any]) -> None:
         self._last_glow_state.clear()
         mappings = slot.get("mappings") or []
         dmx_params = self._slot_dmx_params(slot)
+        is_web = self._is_web_remote_slot(slot)
+        max_web_n = max(8, len(mappings))
+        if is_web:
+            for m_item in mappings:
+                if isinstance(m_item, dict):
+                    c_str = str(m_item.get("input_code") or "")
+                    if c_str.startswith("web:"):
+                        try:
+                            max_web_n = max(max_web_n, int(c_str.split(":", 1)[1].strip()))
+                        except ValueError:
+                            pass
+        self.map_table.setColumnWidth(0, 52 if is_web else 118)
         self.map_table.setRowCount(len(mappings))
         for r, m in enumerate(mappings):
             in_combo = QComboBox()
+            in_combo.setMinimumWidth(0)
+            in_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             in_combo.setEditable(True)
-            for code, lbl in COMMON_INPUT_CODES:
-                in_combo.addItem(lbl, code)
-            cur_code = str(m.get("input_code") or "")
-            idx = in_combo.findData(cur_code)
-            if idx >= 0:
-                in_combo.setCurrentIndex(idx)
+            if is_web:
+                for n in range(1, max_web_n + 1):
+                    in_combo.addItem(str(n), f"web:{n}")
+                cur_code = str(m.get("input_code") or "")
+                idx = in_combo.findData(cur_code)
+                if idx >= 0:
+                    in_combo.setCurrentIndex(idx)
+                elif cur_code:
+                    lbl_txt = cur_code.split(":", 1)[1] if cur_code.startswith("web:") else cur_code
+                    in_combo.addItem(lbl_txt, cur_code)
+                    in_combo.setCurrentIndex(in_combo.count() - 1)
+                else:
+                    in_combo.setEditText("")
             else:
-                in_combo.setEditText(cur_code)
+                for code, lbl in COMMON_INPUT_CODES:
+                    in_combo.addItem(lbl, code)
+                cur_code = str(m.get("input_code") or "")
+                idx = in_combo.findData(cur_code)
+                if idx >= 0:
+                    in_combo.setCurrentIndex(idx)
+                else:
+                    in_combo.setEditText(cur_code)
             in_combo.currentIndexChanged.connect(lambda _i, row=r: self._save_mappings_from_table(row))
             in_combo.editTextChanged.connect(lambda _t, row=r: self._save_mappings_from_table(row))
             self.map_table.setCellWidget(r, 0, in_combo)
 
             target_combo = QComboBox()
+            target_combo = QComboBox()
+            target_combo.setMinimumWidth(0)
+            target_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             target_combo.addItem("— None —", ("none", "", ""))
             for pk, plbl, _pv in dmx_params:
                 target_combo.addItem(f"DMX: {plbl}", ("param", pk, plbl))
@@ -1296,7 +1401,7 @@ class JoystickPanelWidget(QWidget):
                 mode_btn.setToolTip("Value: triggers fixed DMX value | Slider: rides live slider or controller axis")
                 mode_btn.setStyleSheet(
                     "QPushButton { background-color: #1D2E3F; color: #DCE8FF; border: 1px solid #4C6EA8; "
-                    "border-radius: 4px; padding: 2px 8px; font-weight: 600; }"
+                    "border-radius: 4px; padding: 2px 4px; font-size: 11px; font-weight: 600; }"
                     "QPushButton:checked { background-color: #1E5631; color: #D7F5DF; border-color: #50C878; }"
                 )
                 mode_btn.toggled.connect(lambda chk, row=r, b=mode_btn: self._on_mode_btn_toggled(row, chk, b))
@@ -1311,6 +1416,8 @@ class JoystickPanelWidget(QWidget):
                     self._set_dash_press_and_time_cells(r)
                 else:
                     val_sp = QSpinBox()
+                    val_sp.setButtonSymbols(QSpinBox.NoButtons)
+                    val_sp.setAlignment(Qt.AlignCenter)
                     val_sp.setRange(0, 255)
                     val_sp.setValue(max(0, min(255, int(m.get("value", 255) or 0))))
                     val_sp.valueChanged.connect(lambda _v, row=r: self._save_mappings_from_table(row))
@@ -1334,25 +1441,43 @@ class JoystickPanelWidget(QWidget):
                     dash_v.setStyleSheet("color: #5E6A63;")
                     self.map_table.setCellWidget(r, 3, dash_v)
                 self._set_dash_press_and_time_cells(r)
+            self._set_color_picker_cell(r, m)
+
+    def _style_press_mode_btn(self, btn: QPushButton, press_mode: str) -> None:
+        pm = press_mode if press_mode in ("trigger", "toggle", "hold") else "toggle"
+        btn.setProperty("press_mode", pm)
+        if pm == "toggle":
+            btn.setText("Toggle")
+            btn.setStyleSheet(
+                "QPushButton { background-color: #1C3B3A; color: #B8F2E6; border: 1px solid #3FA796; "
+                "border-radius: 4px; padding: 2px 4px; font-size: 11px; font-weight: 600; }"
+            )
+        elif pm == "hold":
+            btn.setText("Hold")
+            btn.setStyleSheet(
+                "QPushButton { background-color: #4E3416; color: #FFE3B3; border: 1px solid #E09F3E; "
+                "border-radius: 4px; padding: 2px 4px; font-size: 11px; font-weight: 600; }"
+            )
+        else:
+            btn.setText("Trigger")
+            btn.setStyleSheet(
+                "QPushButton { background-color: #2A2538; color: #E2DCF5; border: 1px solid #6E5B9A; "
+                "border-radius: 4px; padding: 2px 4px; font-size: 11px; font-weight: 600; }"
+            )
 
     def _set_press_and_time_cells(self, row: int, m: dict[str, Any]) -> None:
-        press_mode = str(m.get("press_mode") or "trigger").lower()
-        is_hold = press_mode == "hold"
-        press_btn = QPushButton("Hold" if is_hold else "Trigger")
-        press_btn.setCheckable(True)
-        press_btn.setChecked(is_hold)
+        press_mode = str(m.get("press_mode") or "toggle").lower()
+        press_btn = QPushButton()
         press_btn.setToolTip(
-            "Trigger: activates parameter when pressed | Hold: stays active only while button is held"
+            "Click to cycle — Trigger: sets value once | Toggle: press again to restore previous/cue value | Hold: active only while held"
         )
-        press_btn.setStyleSheet(
-            "QPushButton { background-color: #2A2538; color: #E2DCF5; border: 1px solid #6E5B9A; "
-            "border-radius: 4px; padding: 2px 8px; font-weight: 600; }"
-            "QPushButton:checked { background-color: #4E3416; color: #FFE3B3; border-color: #E09F3E; }"
-        )
-        press_btn.toggled.connect(lambda chk, r=row, b=press_btn: self._on_press_mode_toggled(r, chk, b))
+        self._style_press_mode_btn(press_btn, press_mode)
+        press_btn.clicked.connect(lambda _chk=False, r=row, b=press_btn: self._on_press_mode_cycled(r, b))
         self.map_table.setCellWidget(row, 4, press_btn)
 
         time_sp = QDoubleSpinBox()
+        time_sp.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        time_sp.setAlignment(Qt.AlignCenter)
         time_sp.setRange(0.0, 30.0)
         time_sp.setSingleStep(0.1)
         time_sp.setDecimals(2)
@@ -1369,10 +1494,12 @@ class JoystickPanelWidget(QWidget):
             dash.setStyleSheet("color: #5E6A63;")
             self.map_table.setCellWidget(row, col, dash)
 
-    def _on_press_mode_toggled(self, row: int, checked: bool, btn: QPushButton) -> None:
+    def _on_press_mode_cycled(self, row: int, btn: QPushButton) -> None:
         if self._syncing:
             return
-        btn.setText("Hold" if checked else "Trigger")
+        cur = str(btn.property("press_mode") or "toggle").lower()
+        nxt = {"toggle": "hold", "hold": "trigger", "trigger": "toggle"}.get(cur, "toggle")
+        self._style_press_mode_btn(btn, nxt)
         self._save_mappings_from_table(row)
 
     def _on_mapping_target_changed(self, row: int) -> None:
@@ -1414,11 +1541,20 @@ class JoystickPanelWidget(QWidget):
             val_w = self.map_table.cellWidget(r, 3)
             press_w = self.map_table.cellWidget(r, 4)
             time_w = self.map_table.cellWidget(r, 5)
+            color_w = self.map_table.cellWidget(r, 6)
             if not isinstance(in_c, QComboBox) or not isinstance(tgt_c, QComboBox):
                 continue
+            prev_m = prev_mappings[r] if r < len(prev_mappings) and isinstance(prev_mappings[r], dict) else {}
+            color_hex = str(prev_m.get("color") or "")
+            if isinstance(color_w, QWidget):
+                c_btn = color_w.findChild(QPushButton)
+                if c_btn is not None:
+                    color_hex = str(c_btn.property("color_hex") or "")
             txt = in_c.currentText().strip()
             if in_c.currentIndex() >= 0 and txt == in_c.itemText(in_c.currentIndex()) and in_c.currentData():
                 code = str(in_c.currentData())
+            elif self._is_web_remote_slot(slot) and txt.isdigit():
+                code = f"web:{txt}"
             else:
                 code = txt
             itype = (
@@ -1428,7 +1564,6 @@ class JoystickPanelWidget(QWidget):
             )
             tgt_data = tgt_c.currentData() or ("none", "", "")
             kind, key_or_act, plbl = tgt_data
-            prev_m = prev_mappings[r] if r < len(prev_mappings) and isinstance(prev_mappings[r], dict) else {}
             if kind == "none":
                 out.append(
                     {
@@ -1437,6 +1572,7 @@ class JoystickPanelWidget(QWidget):
                         "input_label": self._joy.friendly_input_label(code),
                         "action": "",
                         "param": "",
+                        "color": color_hex,
                     }
                 )
             elif kind == "param":
@@ -1444,20 +1580,21 @@ class JoystickPanelWidget(QWidget):
                     mode = "slider" if mode_w.isChecked() else "value"
                 else:
                     mode = "slider" if itype == "axis" else str(prev_m.get("mode") or "value")
-                if isinstance(val_w, QSpinBox):
+                is_dim_or_color = key_or_act == "dimmer" or (
+                    key_or_act.startswith("color:") and not key_or_act.startswith("color:rgb:")
+                )
+                if prev_m.get("param_key") != key_or_act and is_dim_or_color:
+                    val_i = 255
+                elif isinstance(val_w, QSpinBox):
                     val_i = val_w.value()
                 elif prev_m.get("param_key") == key_or_act and prev_m.get("value") is not None:
                     val_i = int(prev_m.get("value", 0))
                 else:
                     val_i = int(dmx_defaults.get(key_or_act, 255))
                 press_mode = (
-                    "hold"
-                    if (isinstance(press_w, QPushButton) and press_w.isChecked())
-                    else (
-                        "trigger"
-                        if isinstance(press_w, QPushButton)
-                        else str(prev_m.get("press_mode") or "trigger")
-                    )
+                    str(press_w.property("press_mode") or "toggle")
+                    if isinstance(press_w, QPushButton)
+                    else str(prev_m.get("press_mode") or "toggle")
                 )
                 fade_ms = (
                     int(round(time_w.value() * 1000.0))
@@ -1476,6 +1613,7 @@ class JoystickPanelWidget(QWidget):
                         "value": val_i,
                         "press_mode": press_mode,
                         "fade_ms": fade_ms,
+                        "color": color_hex,
                     }
                 )
             else:
@@ -1487,6 +1625,7 @@ class JoystickPanelWidget(QWidget):
                         "input_label": self._joy.friendly_input_label(code),
                         "action": str(key_or_act),
                         "param": par_txt,
+                        "color": color_hex,
                     }
                 )
         slot["mappings"] = out
@@ -1544,15 +1683,35 @@ class JoystickPanelWidget(QWidget):
         slot = self._current_slot()
         if slot is None:
             return
-        slot.setdefault("mappings", []).append(
-            {
+        if self._is_web_remote_slot(slot):
+            used_nums: set[int] = set()
+            for m_item in slot.get("mappings") or []:
+                if isinstance(m_item, dict):
+                    c_str = str(m_item.get("input_code") or "")
+                    if c_str.startswith("web:"):
+                        try:
+                            used_nums.add(int(c_str.split(":", 1)[1].strip()))
+                        except ValueError:
+                            pass
+            next_num = max(used_nums, default=0) + 1
+            new_row = {
+                "input_type": "button",
+                "input_code": f"web:{next_num}",
+                "input_label": str(next_num),
+                "action": "",
+                "param": "",
+                "color": "",
+            }
+        else:
+            new_row = {
                 "input_type": "button",
                 "input_code": "btn:0",
                 "input_label": self._joy.friendly_input_label("btn:0"),
                 "action": "",
                 "param": "",
+                "color": "",
             }
-        )
+        slot.setdefault("mappings", []).append(new_row)
         self._syncing = True
         self._rebuild_mappings_table(slot)
         self.map_table.selectRow(self.map_table.rowCount() - 1)
@@ -1845,6 +2004,16 @@ class JoystickPanelWidget(QWidget):
             self.park_btn.blockSignals(True)
             self.park_btn.setChecked(rt.parked)
             self.park_btn.blockSignals(False)
+        inv_p = bool(slot.get("invert_pan", False))
+        if self.inv_pan_chk.isChecked() != inv_p:
+            self.inv_pan_chk.blockSignals(True)
+            self.inv_pan_chk.setChecked(inv_p)
+            self.inv_pan_chk.blockSignals(False)
+        inv_t = bool(slot.get("invert_tilt", False))
+        if self.inv_tilt_chk.isChecked() != inv_t:
+            self.inv_tilt_chk.blockSignals(True)
+            self.inv_tilt_chk.setChecked(inv_t)
+            self.inv_tilt_chk.blockSignals(False)
 
         self._update_mapping_press_glow(rt)
 

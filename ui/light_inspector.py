@@ -1146,11 +1146,13 @@ class LightInspectorWidget(QWidget):
         self.record_cue_btn.clicked.connect(self._on_record_cue_clicked)
         self.update_cue_btn.clicked.connect(self._on_update_cue_clicked)
         self.label_edit.returnPressed.connect(self._add_patched_fixture)
-        self.addr_spin.editingFinished.connect(self._on_addr_editing_finished)
+        # [M7] Do not auto-patch on blur; only add on label Return or clicking + Add Fixture
+        self.addr_spin.editingFinished.connect(lambda: None)
 
         self._refresh_profile_combo()
         self._chase_feedback_timer = QTimer(self)
-        self._chase_feedback_timer.setInterval(50)
+        self._chase_feedback_timer.setTimerType(Qt.PreciseTimer)
+        self._chase_feedback_timer.setInterval(25)
         self._chase_feedback_timer.timeout.connect(self._poll_chase_slider_feedback)
         self._chase_feedback_timer.start()
 
@@ -1395,6 +1397,14 @@ class LightInspectorWidget(QWidget):
             w.setEnabled(not locked)
 
     def bind_show(self, show: Show) -> None:
+        self._cue = None
+        self._chase_cue = None
+        self._chase_preset = None
+        self._chase_steps = []
+        self._active_zone_id = None
+        self._cue_dirty = False
+        self._chase_dirty = False
+        self._default_chase_id = None
         self._show = show
         self._selected_channels = []
         self.patch_table.blockSignals(True)
@@ -2729,13 +2739,17 @@ class LightInspectorWidget(QWidget):
                 target_lbl = pair[0]
         if target_lbl is not None:
             target_lbl.setStyleSheet("QLabel { color: #F59E0B; font-weight: 700; padding-right: 2px; }")
-            QTimer.singleShot(
-                900,
-                lambda l=target_lbl: l.setStyleSheet(
-                    "QLabel { color: #D7E2DA; padding-right: 2px; }"
-                    "QLabel:hover { color: #50C878; text-decoration: underline; }"
-                ),
-            )
+            def _reset_lbl(lbl=target_lbl) -> None:
+                try:
+                    import shiboken6
+                    if shiboken6.isValid(lbl):
+                        lbl.setStyleSheet(
+                            "QLabel { color: #D7E2DA; padding-right: 2px; }"
+                            "QLabel:hover { color: #50C878; text-decoration: underline; }"
+                        )
+                except Exception:
+                    pass
+            QTimer.singleShot(900, _reset_lbl)
         self.parameter_selected.emit(param_key, label, val)
 
     def read_current_param_value(self, param_key: str) -> int | None:
@@ -2866,7 +2880,7 @@ class LightInspectorWidget(QWidget):
             sl.setMinimumWidth(40)
             sl.setValue(dval)
             row_w = self._make_channel_slider_row(sl)
-            edit = self._slider_inputs[-1][0]
+            edit = self._slider_inputs.pop()[0]
             self._extra_sliders[offset] = (sl, edit)
             sl.valueChanged.connect(
                 lambda v, ed=edit: self._on_extra_slider_changed(v, ed)
@@ -3189,14 +3203,9 @@ class LightInspectorWidget(QWidget):
                     else (self._cue.fixture_states.get(ch_key, {}) if self._cue else {})
                 )
                 existing = dict(base_src)
-                existing.setdefault("dimmer", dimmer)
-                existing.setdefault("rgbwauv", list(rgbwauv))
                 existing["pan_16bit"] = fx_pan
                 existing["tilt_16bit"] = fx_tilt
                 existing["zone_id"] = zone_id
-                merged_raw = dict(existing.get("raw_channels") or {})
-                merged_raw.update(extra_raw)
-                existing["raw_channels"] = merged_raw
                 self._artnet.set_live_override(ch_num, existing)
             if self._cue is not None and not self._locked:
                 self._mark_cue_dirty()

@@ -258,7 +258,8 @@ HELP_TOPICS: list[dict[str, Any]] = [
 <h2>Slots &amp; Profiles</h2>
 <ul>
   <li>Create one or more Followspot slots, each assigned to a fixture or group and an input source: <b>Unassigned</b>, <b>Web Remote Only</b>, or a connected local controller.</li>
-  <li>Built-in profiles (<code>Xbox Standard Followspot</code>, <code>PS5 DualSense / PS4 Spot</code>, <code>Dual-Followspot Minimal</code>) <b>only premap Override</b> — all other buttons and newly added/learned rows default to <b>— None —</b> so nothing fires unexpectedly.</li>
+  <li>Built-in profiles (<code>Xbox Standard Followspot</code>, <code>PS5 DualSense / PS4 Spot</code>, <code>Dual-Followspot Minimal</code>, and <code>Web Remote (Touch + 8 Buttons)</code>) apply immediately when selected — no separate Apply button. Hardware profiles <b>only premap Override</b>; all other buttons and newly added/learned rows default to <b>— None —</b>.</li>
+  <li>Selecting <b>Web Remote (Touch + 8 Buttons)</b> auto-selects <b>Web Remote</b> as the controller and displays numbered buttons (<code>1</code>, <code>2</code>, <code>3</code>…) in the <b>Input</b> column with a per-row <b>Color</b> picker swatch (left-click to pick, right-click to clear). Click <b>+ Add Mapping</b> to add more numbered buttons.</li>
 </ul>
 <h2>Cue Arming vs. Manual Override</h2>
 <ul>
@@ -267,9 +268,9 @@ HELP_TOPICS: list[dict[str, Any]] = [
 </ul>
 <h2>Button Mapping &amp; Timed Fades</h2>
 <ul>
-  <li><b>Click Any DMX Slider Label</b> — Extracts that parameter and its current value directly into the Joystick Mapping table.</li>
+  <li><b>Click Any DMX Slider Label</b> — Extracts that parameter and its current value directly into the Joystick Mapping table. Picking <b>Dimmer</b> or an additive color channel from the Parameter dropdown defaults its value to <code>255</code>.</li>
   <li><b>Value vs. Slider Mode</b> — <i>Value</i> snaps/fades to a saved DMX value; <i>Slider</i> latches and rides the live UI slider or analog axis.</li>
-  <li><b>Trigger vs. Hold + Time</b> — <i>Trigger</i> fires on press; <i>Hold</i> stays active only while held and restores the previous value on release. Fade time spans <code>0.00–30.00 s</code>.</li>
+  <li><b>Toggle / Hold / Trigger + Time</b> — Click the <b>Press</b> column button to cycle between <i>Toggle</i> (default — press again to restore previous/cue value), <i>Hold</i> (active only while held, restores on release), and <i>Trigger</i> (one-shot). Fade time (<code>0.00–30.00 s</code>) runs locked to the 40 Hz Art-Net clock for smooth fades.</li>
   <li><b>Hot Strobe &amp; Modifiers</b> — Configure momentary/toggle Hot Strobe (automatically restores prior dimmer/color on release), Fine (<code>0.25x</code>), Boost (<code>2x</code>), Park, and Home.</li>
 </ul>
 """,
@@ -323,7 +324,7 @@ HELP_TOPICS: list[dict[str, Any]] = [
     {
         "id": "web_remote",
         "title": "Web Remote",
-        "keywords": "web remote browser phone tablet port 7777 drag reorder collapse mapping joystick html5 gamepad dark mode persist",
+        "keywords": "web remote browser phone tablet port 7777 drag reorder collapse mapping joystick html5 gamepad dark mode persist pin auth user access log custom buttons invert",
         "html": """
 <h1>Web Remote (Default Port 7777)</h1>
 <p>Open the clickable URL in the bottom-right status bar on any device on the same LAN (click to copy, or change the port directly in the status bar spinbox).</p>
@@ -331,7 +332,8 @@ HELP_TOPICS: list[dict[str, Any]] = [
   <li><b>5 Collapsible &amp; Draggable Panels</b> — <b>Transport</b> (GO/Pause/Stop), <b>Cue List</b>, <b>Cards</b>, <b>Mapping</b>, and <b>Followspot / Joystick</b>.</li>
   <li><b>Layout Persistence</b> — Click the header bar to collapse/expand any panel, or drag the <b><code>⋮⋮</code></b> handle on the left to reorder. Order and expanded state persist across restarts via <code>QSettings</code>.</li>
   <li><b>Mapping Panel</b> — Toggle <b>Test Pattern</b>, select surfaces, zoom (<code>12%–800%</code>), pan, drag vertices (<code>[-3.0, 4.0]</code> range), and nudge X/Y coordinates remotely.</li>
-  <li><b>Followspot / Joystick Panel</b> — Touch XY pad (Relative/Absolute), plug in a browser-supported controller via <b>HTML5 Gamepad API</b>, Override lock, Hold Strobe, Fine/Fast/Park, Dimmer, Zoom, Color &amp; Gobo chips.</li>
+  <li><b>Followspot / Joystick Panel</b> — Touch XY pad (Relative/Absolute), two-way synced <b>Inv H / Inv V</b> toggles, browser-supported controller via <b>HTML5 Gamepad API</b>, Override lock, Hold Strobe, Fine/Fast/Park, Dimmer (fast-polled during fades), Zoom, Color &amp; Gobo chips, and a <b>2×4 custom button card</b> right next to the joystick (auto-resizes inside that space when more buttons are added, shows chosen colors, and highlights with a green border when active/toggled on).</li>
+  <li><b>Remote Security &amp; Access Log (Remote Tab)</b> — Optional PIN-protected login (<code>HttpOnly; SameSite=Strict</code> session cookies, constant-time PIN check, same-origin CSRF guard), per-user PIN Manager, and a live 500-entry Access Log showing who triggered cues/commands and when.</li>
 </ul>
 <div class="warn"><b>Tip:</b> Avoid running two instances of the app or leaving stale pre-restart browser tabs open — a second instance can overwrite saved Web Remote layout settings on exit.</div>
 """,
@@ -349,6 +351,7 @@ HELP_TOPICS: list[dict[str, Any]] = [
   <li><b>Default Audio Values</b> — Gain (dB), Fade In (ms), and Fade Out (ms) apply to both <b>+ Add Cue</b> and dropped audio files.</li>
   <li><b>Default Fade Cue Values</b> — Duration, curve, target audio dB, video opacity, and stop-target-on-complete.</li>
   <li><b>Per-Type Follow Mode</b> — Set default follow behavior independently for every cue type, including <code>chase</code>, plus fallback follow mode for dropped Audio, Image, and Video cues.</li>
+  <li><b>Presentation Clicker Hotkeys</b> — Configure optional global <b>GO Hotkey</b> and <b>STOP Hotkey</b> bindings (e.g. Page Down / Page Up) for wireless clickers.</li>
 </ul>
 """,
     },

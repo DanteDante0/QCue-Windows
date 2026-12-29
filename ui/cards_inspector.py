@@ -388,6 +388,16 @@ class CardsInspectorWidget(QWidget):
         self.cols_spin.blockSignals(False)
         self._rebuild_grid()
 
+    def set_locked(self, locked: bool) -> None:
+        """Lock card editing while keeping card triggering active for live operation."""
+        self._locked = bool(locked)
+        if self._locked and self.edit_mode_btn.isChecked():
+            self.edit_mode_btn.setChecked(False)
+        self.edit_mode_btn.setEnabled(not self._locked)
+        self.rows_spin.setEnabled(not self._locked)
+        self.cols_spin.setEnabled(not self._locked)
+        self.clear_all_btn.setEnabled(not self._locked)
+
     def refresh(self) -> None:
         for (r, c), btn in self._buttons.items():
             self._update_button_display(btn, r, c)

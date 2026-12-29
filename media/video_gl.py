@@ -1961,7 +1961,7 @@ class StageOutputWindow(QOpenGLWidget):
             self._show,
             self._manager,
             include_audition=self._include_audition,
-            target_display_index=None,
+            target_display_index=(None if self._include_audition else self._display_index),
         )
         painter.end()
 

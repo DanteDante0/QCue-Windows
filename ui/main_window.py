@@ -100,6 +100,7 @@ from ui.cards_inspector import CardsInspectorWidget
 from ui.group_inspector import GroupInspectorWidget
 from ui.light_inspector import LightInspectorWidget
 from ui.specials_inspector import SpecialsInspectorWidget
+from ui.remote_access_inspector import RemoteAccessInspectorWidget
 from ui.surface_editor import SurfaceEditorWidget
 from ui.slider_utils import make_toggle_button
 from ui.waveform_widget import AudioInspectorWidget, format_mm_ss_ms
@@ -549,7 +550,7 @@ class CueSnapshotCommand(QUndoCommand):
         try:
             self.win.cue_model.refresh_all()
             row = self.win.cue_model.row_for_cue(self.cue_id)
-            if row is not None:
+            if row >= 0:
                 self.win.cue_table.selectRow(row)
             self.win._sync_inspector_to_cue(restored)
         finally:
@@ -754,6 +755,14 @@ class ShowSettingsDialog(QDialog):
         )
         cur_dbl_esc = bool(getattr(show.settings, "double_esc_blackout_lights", False))
         self.double_esc_lights_combo.setCurrentIndex(1 if cur_dbl_esc else 0)
+        self.go_hk_edit = HotkeyEdit()
+        self.go_hk_edit.setText(str(getattr(show.settings, "go_hotkey", "") or ""))
+        self.go_hk_edit.setPlaceholderText("Optional (e.g. Right, PgDown)")
+        self.go_hk_edit.setToolTip("Additional key/combo that triggers GO (handy for presentation clickers).")
+        self.stop_hk_edit = HotkeyEdit()
+        self.stop_hk_edit.setText(str(getattr(show.settings, "stop_hotkey", "") or ""))
+        self.stop_hk_edit.setPlaceholderText("Optional (e.g. Left, PgUp)")
+        self.stop_hk_edit.setToolTip("Additional key/combo that triggers STOP / Panic.")
         self.debounce_spin = QSpinBox()
         self.debounce_spin.setRange(0, 9999)
         self.debounce_spin.setSuffix(" ms")
@@ -768,6 +777,8 @@ class ShowSettingsDialog(QDialog):
         layout.addRow("Audition Video Out:", self.audition_video_combo)
         layout.addRow("Stop Fade Duration:", self.panic_spin)
         layout.addRow("Double-Esc Lights:", self.double_esc_lights_combo)
+        layout.addRow("Extra GO Key (Clicker):", self.go_hk_edit)
+        layout.addRow("Extra STOP Key (Clicker):", self.stop_hk_edit)
         layout.addRow("Trigger GO Safety (Debounce):", self.debounce_spin)
         layout.addRow("Cue Numbering:", self.auto_number_chk)
         tabs.addTab(gen_w, "General & Buses")
@@ -864,6 +875,8 @@ class ShowSettingsDialog(QDialog):
         self._show.settings.audition_video_display = int(vid_data) if vid_data is not None else -1
         self._show.settings.panic_fade_ms = self.panic_spin.value()
         self._show.settings.double_esc_blackout_lights = bool(self.double_esc_lights_combo.currentData())
+        self._show.settings.go_hotkey = self.go_hk_edit.text().strip()
+        self._show.settings.stop_hotkey = self.stop_hk_edit.text().strip()
         self._show.settings.go_debounce_ms = self.debounce_spin.value()
         self._show.settings.default_fade_ms = self.def_fade_ms.value()
         self._show.settings.default_fade_curve = self.def_fade_curve.currentText()
@@ -1206,6 +1219,7 @@ class ShowCueMainWindow(QMainWindow):
             "Groups": ("#374a2c", "#76a35b"),    # Muted sage
             "OSC": ("#54332a", "#bf715c"),       # Muted terracotta
             "Cards": ("#4d3145", "#b06c9b"),     # Muted dusty rose
+            "Remote": ("#27404f", "#5ca8d6"),    # Muted steel blue
         }
         self.inspector_tabs.setTabBar(_ColoredTabBar(tab_colors, self.inspector_tabs))
         self.inspector_tabs.setElideMode(Qt.ElideNone)
@@ -1229,6 +1243,9 @@ class ShowCueMainWindow(QMainWindow):
             is_special_active=self.engine.is_special_lx_active,
             parent=self,
         )
+        self.remote_access_inspector = RemoteAccessInspectorWidget(
+            web_remote=getattr(self, "web_remote", None), parent=self
+        )
         self.fade_inspector = self._build_fade_tab()
         self.osc_inspector = self._build_osc_tab()
 
@@ -1240,6 +1257,7 @@ class ShowCueMainWindow(QMainWindow):
         self.inspector_tabs.addTab(self.group_inspector, "Groups")
         self.inspector_tabs.addTab(self.osc_inspector, "OSC")
         self.inspector_tabs.addTab(self.cards_inspector, "Cards")
+        self.inspector_tabs.addTab(self.remote_access_inspector, "Remote")
 
         insp_layout.addWidget(self.inspector_tabs)
 
@@ -2350,6 +2368,11 @@ class ShowCueMainWindow(QMainWindow):
         QShortcut(QKeySequence("Alt+Down"), self.cue_table, activated=lambda: self._nudge_selected_row(1))
 
     def _bind_show_to_ui(self) -> None:
+        if getattr(self, "_settings_dlg", None) is not None:
+            self._settings_dlg.close()
+            self._settings_dlg = None
+        if hasattr(self, "undo_stack"):
+            self.undo_stack.clear()
         root = self._show_path.parent if self._show_path else None
         self.cue_model.refresh_all()
         if hasattr(self, "joystick"):
@@ -2361,6 +2384,9 @@ class ShowCueMainWindow(QMainWindow):
         self.specials_inspector.bind_show(self.engine.show)
         self.group_inspector.bind_show(self.engine.show)
         self.cards_inspector.bind_show(self.engine.show)
+        if hasattr(self, "remote_access_inspector"):
+            self.remote_access_inspector.set_web_remote(getattr(self, "web_remote", None))
+            self.remote_access_inspector.bind_show(self.engine.show)
         wr_port = int(getattr(self.engine.show.settings, "web_remote_port", 7777) or 7777)
         if hasattr(self, "web_remote_port_spin") and self.web_remote_port_spin.value() != wr_port:
             self.web_remote_port_spin.blockSignals(True)
@@ -2923,7 +2949,7 @@ class ShowCueMainWindow(QMainWindow):
                 return True
         if event.type() == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter):
             fw = QApplication.focusWidget()
-            if fw is not None and self.isAncestorOf(fw):
+            if fw is not None and fw.window() is self and self.isAncestorOf(fw):
                 spin = fw.parent() if isinstance(fw.parent(), (QSpinBox, QDoubleSpinBox)) else (
                     fw if isinstance(fw, (QSpinBox, QDoubleSpinBox)) else None
                 )
@@ -2934,16 +2960,10 @@ class ShowCueMainWindow(QMainWindow):
                     return True
                 if isinstance(fw, QLineEdit):
                     fw.returnPressed.emit()
-                    fw.editingFinished.emit()
                     fw.clearFocus()
                     self.cue_table.setFocus(Qt.OtherFocusReason)
                     return True
         if event.type() == QEvent.KeyPress and self._is_spacebar_armed():
-            if event.key() == Qt.Key_P and not (
-                event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier)
-            ):
-                self._pause_selected()
-                return True
             if event.key() not in (Qt.Key_Control, Qt.Key_Shift, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_unknown):
                 mods = event.modifiers()
                 combo_parts: list[str] = []
@@ -2967,6 +2987,14 @@ class ShowCueMainWindow(QMainWindow):
                         m = sorted((p for p in parts if p in mod_order), key=lambda p: mod_order[p])
                         k = [p for p in parts if p not in mod_order]
                         return "+".join(m + k)
+                    go_hk = str(getattr(self.engine.show.settings, "go_hotkey", "") or "").strip()
+                    stop_hk = str(getattr(self.engine.show.settings, "stop_hotkey", "") or "").strip()
+                    if go_hk and _norm_hk(go_hk) == pressed_norm:
+                        self._trigger_go()
+                        return True
+                    if stop_hk and _norm_hk(stop_hk) == pressed_norm:
+                        self._trigger_panic()
+                        return True
                     matched = [
                         cue
                         for cue in self.engine.show.cues
@@ -3249,6 +3277,10 @@ class ShowCueMainWindow(QMainWindow):
         self.light_inspector.set_locked(locked)
         if hasattr(self, "specials_inspector"):
             self.specials_inspector.set_locked(locked)
+        if hasattr(self, "cards_inspector"):
+            self.cards_inspector.set_locked(locked)
+        if hasattr(self, "remote_access_inspector"):
+            self.remote_access_inspector.set_locked(locked)
         self.add_cue_btn.setEnabled(not locked)
         self.group_sel_btn.setEnabled(not locked)
 
@@ -4058,7 +4090,7 @@ class ShowCueMainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "About QCue for Windows",
-            "<b>QCue for Windows</b> (v0.1.10)<br><br>"
+            "<b>QCue for Windows</b> (v0.1.11)<br><br>"
             "Live show control with native WASAPI audio DSP, Qt Multimedia video &amp; projection mapping, "
             "40 Hz Art-Net DMX lighting, Followspot / Joystick control, OSC/MIDI, and LAN Web Remote.<br><br>"
             "License: GNU General Public License v3.0 (GPL-3.0-or-later)<br>"

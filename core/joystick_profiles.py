@@ -165,7 +165,7 @@ def default_joystick_slot(
         "id": f"spot-{slot_index}",
         "name": f"Followspot {slot_index}",
         "enabled": True,
-        "device_id": "",
+        "device_id": str(base_prof.get("device_id") or ""),
         "profile_id": str(base_prof.get("id") or "xbox_followspot_std"),
         "auto_link_profile_ids": list(base_prof.get("auto_link_profile_ids") or []),
         "target_channel_num": None,
@@ -217,6 +217,8 @@ def apply_profile_to_slot(slot: dict[str, Any], profile: dict[str, Any]) -> None
             slot[key] = copy.deepcopy(profile[key])
     slot["smoothness"] = max(0.15, float(profile.get("smoothness", slot.get("smoothness", 0.65))))
     slot["profile_id"] = str(profile.get("id") or slot.get("profile_id") or "")
+    if "device_id" in profile and profile.get("device_id"):
+        slot["device_id"] = str(profile["device_id"])
     if "auto_link_profile_ids" in profile:
         slot["auto_link_profile_ids"] = list(profile.get("auto_link_profile_ids") or [])
     if "mappings" in profile:

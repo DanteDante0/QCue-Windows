@@ -237,46 +237,6 @@ class DynamicsCurveWidget(QWidget):
         gr_h = int(bar_h * min(1.0, gr / 24.0))
         p.fillRect(bar_x + 7, 8, 4, gr_h, QColor("#FF9F1C"))
 
-    def mouseDoubleClickEvent(self, event) -> None:
-        if self._cue is None:
-            return
-        pos = event.position()
-        ordered_slices = sorted(self._cue.slices, key=lambda s: float(s.get("time_ms", 0)))
-        if ordered_slices:
-            s_ms = float(getattr(self._cue, "start_time_ms", 0) or 0)
-            part_starts = [s_ms] + [float(sl.get("time_ms", 0)) for sl in ordered_slices]
-            part_reps = [getattr(self._cue, "slice_head_repeat", 1)] + [sl.get("repeat", 1) for sl in ordered_slices]
-            for pidx, (p_start, cur_rep) in enumerate(zip(part_starts, part_reps)):
-                px = max(4.0, self._ms_to_x(p_start))
-                if QRectF(px - 4, 20, 68, 24).contains(pos):
-                    cur_str = "" if cur_rep is None else str(cur_rep)
-                    prompt = (
-                        f"Slice {pidx + 1} repeat: 0 = skip, 1 = play once, 2+ = loop N times, empty = loop until devamped"
-                        + (" ('del' to remove split):" if pidx > 0 else ":")
-                    )
-                    txt, ok = QInputDialog.getText(self, f"Slice {pidx + 1} Repeat Count", prompt, text=cur_str)
-                    if ok:
-                        val = txt.strip().lower()
-                        if pidx > 0 and val in ("del", "delete", "remove"):
-                            self._cue.slices.remove(ordered_slices[pidx - 1])
-                        else:
-                            new_rep: int | None = cur_rep
-                            if val == "":
-                                new_rep = None
-                            else:
-                                try:
-                                    new_rep = max(0, int(val))
-                                except ValueError:
-                                    pass
-                            if pidx == 0:
-                                self._cue.slice_head_repeat = new_rep
-                            else:
-                                ordered_slices[pidx - 1]["repeat"] = new_rep
-                        self.volume_points_changed.emit()
-                        self.update()
-                    return
-        super().mouseDoubleClickEvent(event)
-
     def mousePressEvent(self, event) -> None:
         if self._comp is None or event.button() != Qt.LeftButton:
             return
@@ -443,46 +403,6 @@ class ParametricEQWidget(QWidget):
             painter.drawEllipse(QPointF(lx, ly), 6.5, 6.5)
             painter.setPen(QPen(QColor("#FF9F1C"), 1))
             painter.drawText(int(lx - 28), int(ly - 4), "LPF")
-
-    def mouseDoubleClickEvent(self, event) -> None:
-        if self._cue is None:
-            return
-        pos = event.position()
-        ordered_slices = sorted(self._cue.slices, key=lambda s: float(s.get("time_ms", 0)))
-        if ordered_slices:
-            s_ms = float(getattr(self._cue, "start_time_ms", 0) or 0)
-            part_starts = [s_ms] + [float(sl.get("time_ms", 0)) for sl in ordered_slices]
-            part_reps = [getattr(self._cue, "slice_head_repeat", 1)] + [sl.get("repeat", 1) for sl in ordered_slices]
-            for pidx, (p_start, cur_rep) in enumerate(zip(part_starts, part_reps)):
-                px = max(4.0, self._ms_to_x(p_start))
-                if QRectF(px - 4, 20, 68, 24).contains(pos):
-                    cur_str = "" if cur_rep is None else str(cur_rep)
-                    prompt = (
-                        f"Slice {pidx + 1} repeat: 0 = skip, 1 = play once, 2+ = loop N times, empty = loop until devamped"
-                        + (" ('del' to remove split):" if pidx > 0 else ":")
-                    )
-                    txt, ok = QInputDialog.getText(self, f"Slice {pidx + 1} Repeat Count", prompt, text=cur_str)
-                    if ok:
-                        val = txt.strip().lower()
-                        if pidx > 0 and val in ("del", "delete", "remove"):
-                            self._cue.slices.remove(ordered_slices[pidx - 1])
-                        else:
-                            new_rep: int | None = cur_rep
-                            if val == "":
-                                new_rep = None
-                            else:
-                                try:
-                                    new_rep = max(0, int(val))
-                                except ValueError:
-                                    pass
-                            if pidx == 0:
-                                self._cue.slice_head_repeat = new_rep
-                            else:
-                                ordered_slices[pidx - 1]["repeat"] = new_rep
-                        self.volume_points_changed.emit()
-                        self.update()
-                    return
-        super().mouseDoubleClickEvent(event)
 
     def mousePressEvent(self, event) -> None:
         if not self._fx:

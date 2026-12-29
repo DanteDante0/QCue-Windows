@@ -557,6 +557,8 @@ class ShowSettings:
     artnet_subnet_mask: str = "255.255.255.0"
     panic_fade_ms: int = 1500
     double_esc_blackout_lights: bool = False
+    go_hotkey: str = ""
+    stop_hotkey: str = ""
     show_locked: bool = False
     auto_number_cues: bool = True
     go_debounce_ms: int = 500
@@ -588,6 +590,8 @@ class ShowSettings:
     global_color_fx: dict[str, Any] = field(default_factory=default_color_fx)
     favorite_colors: list[list[int]] = field(default_factory=list)
     web_remote_port: int = 7777
+    web_remote_pin_enabled: bool = False
+    web_remote_users: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -737,7 +741,7 @@ class Show:
         for cue in self.cues:
             try:
                 num = float(cue.number)
-                if num > highest:
+                if num > highest and num < float("inf"):
                     highest = num
             except (TypeError, ValueError):
                 continue

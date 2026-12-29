@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
+import threading
 import time
 from typing import Any, Callable
 
@@ -83,6 +84,7 @@ class CueEngine:
         self._runtimes: dict[str, CueRuntime] = {}
         self._preload_lru: OrderedDict[str, None] = OrderedDict()
         self._standby_cue_id: str | None = self._first_cue_id()
+        self._lock = threading.RLock()
 
         self._last_go_ns: int = 0
         self._last_panic_ns: int = 0
@@ -91,6 +93,8 @@ class CueEngine:
         self._audition_mode: bool = False
         self._stage_blackout: bool = False
         self._playlist_parents: dict[str, str] = {}  # child_cue_id -> group_cue_id
+        self._playlist_pass_steps: dict[str, int] = {}  # recursion guard for 0ms loops
+        self._standby_changed_during_trigger: bool = False
         self._special_started_ns: dict[str, int] = {}  # special_id -> activation timestamp
 
         self._status_notices: list[str] = []
@@ -116,11 +120,21 @@ class CueEngine:
         self._runtimes.clear()
         self._preload_lru.clear()
         self._playlist_parents.clear()
+        self._playlist_pass_steps.clear()
         self._special_started_ns.clear()
+        self._light_cue_seq = 0
+        self._last_go_ns = 0
+        self._last_panic_ns = 0
+        self._panic_deadline_ns = 0
+        self._panic_restore_cues.clear()
+        self._standby_changed_during_trigger = False
         self._standby_cue_id = self._first_cue_id()
         if self._artnet is not None:
-            self._artnet.clear_special_lx()
-            self._artnet.configure_from_show(show)
+            if hasattr(self._artnet, "reset_for_show"):
+                self._artnet.reset_for_show(show)
+            else:
+                self._artnet.clear_special_lx()
+                self._artnet.configure_from_show(show)
         if self._audio is not None:
             self._audio.configure(show, project_root=project_root)
         if self._video is not None:
@@ -186,6 +200,7 @@ class CueEngine:
         return [cid for cid, rt in self._runtimes.items() if rt.state in active_states]
 
     def set_standby(self, cue_id: str | None) -> None:
+        self._standby_changed_during_trigger = True
         if cue_id is None or self._show.get_cue(cue_id) is None:
             self._standby_cue_id = None
             return
@@ -233,7 +248,7 @@ class CueEngine:
 
         # Recursively preload children of Timeline (simultaneous) groups
         if isinstance(cue, GroupCue):
-            gmode = normalize_group_mode(getattr(cue, "group_mode", GroupMode.TIMELINE.value))
+            gmode = normalize_group_mode(getattr(cue, "mode", GroupMode.TIMELINE.value))
             if gmode == GroupMode.TIMELINE.value:
                 for child_id in cue.children:
                     child = self._show.get_cue(child_id)
@@ -266,18 +281,19 @@ class CueEngine:
         else:
             self._preload_lru[cue_id] = None
 
-        while len(self._preload_lru) > self._preload_cap:
+        checked = 0
+        while len(self._preload_lru) > self._preload_cap and checked < len(self._preload_lru):
             evict_id, _ = next(iter(self._preload_lru.items()))
             if evict_id == self._standby_cue_id:
                 self._preload_lru.move_to_end(evict_id)
-                if len(self._preload_lru) <= 1:
-                    break
+                checked += 1
                 continue
             cue = self._show.get_cue(evict_id)
             rt = self.get_runtime(evict_id)
             if cue and cue.hotkey:
                 self._preload_lru.move_to_end(evict_id)
-                break
+                checked += 1
+                continue
             if rt.state in (CueState.LOADED, CueState.COMPLETED, CueState.STOPPED):
                 rt.state = CueState.UNLOADED
                 self._preload_lru.pop(evict_id, None)
@@ -317,8 +333,10 @@ class CueEngine:
                 self._emit_notice(f"Safety hold on disarmed cue {cue.number}; stepped standby")
                 return None
 
+        self._standby_changed_during_trigger = False
         fired_id = self._trigger_cue(cue, source="go", audition=self._audition_mode, now_ns=now)
-        self._advance_standby_after_go(cue)
+        if not self._standby_changed_during_trigger:
+            self._advance_standby_after_go(cue)
         return fired_id
 
     def trigger_out_of_band(self, cue_id: str, source: str = "hotkey", audition: bool | None = None) -> str | None:
@@ -965,15 +983,26 @@ class CueEngine:
                         next_started = True
                         break
                 if not next_started and group.playlist_loop:
-                    for nxt_id in group.children:
-                        nxt = self._show.get_cue(nxt_id)
-                        if nxt and nxt.armed:
-                            self._playlist_parents[nxt.id] = group.id
-                            self.get_runtime(nxt.id).active_group_id = group.id
-                            self._trigger_cue(nxt, source="group", audition=self._audition_mode, now_ns=now_ns)
-                            next_started = True
-                            break
+                    # Guard against infinite synchronous recursion when all children are 0 ms
+                    steps = self._playlist_pass_steps.get(group.id, 0) + 1
+                    self._playlist_pass_steps[group.id] = steps
+                    if steps > max(1, len(group.children)) + 1:
+                        self._playlist_pass_steps.pop(group.id, None)
+                        self._emit_notice(f"Stopped looping 0 ms playlist group '{group.name}' (recursion guard)")
+                    else:
+                        for nxt_id in group.children:
+                            nxt = self._show.get_cue(nxt_id)
+                            if nxt and nxt.armed:
+                                self._playlist_parents[nxt.id] = group.id
+                                self.get_runtime(nxt.id).active_group_id = group.id
+                                self._trigger_cue(nxt, source="group", audition=self._audition_mode, now_ns=now_ns)
+                                next_started = True
+                                break
+                elif next_started:
+                    # Advance pass guard counter if child completed synchronously
+                    pass
                 if not next_started:
+                    self._playlist_pass_steps.pop(group.id, None)
                     g_rt = self.get_runtime(group.id)
                     if g_rt.state == CueState.RUNNING:
                         self._complete_cue(group, g_rt, now_ns)
