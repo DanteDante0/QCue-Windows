@@ -559,6 +559,8 @@ class ShowSettings:
     double_esc_blackout_lights: bool = False
     go_hotkey: str = ""
     stop_hotkey: str = ""
+    prev_cue_hotkey: str = ""
+    next_cue_hotkey: str = ""
     show_locked: bool = False
     auto_number_cues: bool = True
     go_debounce_ms: int = 500

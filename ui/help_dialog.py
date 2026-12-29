@@ -329,7 +329,7 @@ HELP_TOPICS: list[dict[str, Any]] = [
 <h1>Web Remote (Default Port 7777)</h1>
 <p>Open the clickable URL in the bottom-right status bar on any device on the same LAN (click to copy, or change the port directly in the status bar spinbox).</p>
 <ul>
-  <li><b>5 Collapsible &amp; Draggable Panels</b> — <b>Transport</b> (GO/Pause/Stop), <b>Cue List</b>, <b>Cards</b>, <b>Mapping</b>, and <b>Followspot / Joystick</b>.</li>
+  <li><b>6 Collapsible &amp; Draggable Panels</b> — <b>Transport</b> (GO/Pause/Stop), <b>Selected Cue</b> (performer-friendly large view of the currently selected/standby cue with <code>Q#</code> &amp; name on the same row, smaller type badge, notes, row-color accent, and <b>⛶ Full Screen</b> takeover), <b>Cue List</b>, <b>Cards</b>, <b>Mapping</b>, and <b>Followspot / Joystick</b>.</li>
   <li><b>Layout Persistence</b> — Click the header bar to collapse/expand any panel, or drag the <b><code>⋮⋮</code></b> handle on the left to reorder. Order and expanded state persist across restarts via <code>QSettings</code>.</li>
   <li><b>Mapping Panel</b> — Toggle <b>Test Pattern</b>, select surfaces, zoom (<code>12%–800%</code>), pan, drag vertices (<code>[-3.0, 4.0]</code> range), and nudge X/Y coordinates remotely.</li>
   <li><b>Followspot / Joystick Panel</b> — Touch XY pad (Relative/Absolute), two-way synced <b>Inv H / Inv V</b> toggles, browser-supported controller via <b>HTML5 Gamepad API</b>, Override lock, Hold Strobe, Fine/Fast/Park, Dimmer (fast-polled during fades), Zoom, Color &amp; Gobo chips, and a <b>2×4 custom button card</b> right next to the joystick (auto-resizes inside that space when more buttons are added, shows chosen colors, and highlights with a green border when active/toggled on).</li>
@@ -351,7 +351,7 @@ HELP_TOPICS: list[dict[str, Any]] = [
   <li><b>Default Audio Values</b> — Gain (dB), Fade In (ms), and Fade Out (ms) apply to both <b>+ Add Cue</b> and dropped audio files.</li>
   <li><b>Default Fade Cue Values</b> — Duration, curve, target audio dB, video opacity, and stop-target-on-complete.</li>
   <li><b>Per-Type Follow Mode</b> — Set default follow behavior independently for every cue type, including <code>chase</code>, plus fallback follow mode for dropped Audio, Image, and Video cues.</li>
-  <li><b>Presentation Clicker Hotkeys</b> — Configure optional global <b>GO Hotkey</b> and <b>STOP Hotkey</b> bindings (e.g. Page Down / Page Up) for wireless clickers.</li>
+  <li><b>Presentation Clicker &amp; Navigation Hotkeys</b> — Configure optional global <b>GO Hotkey</b>, <b>STOP Hotkey</b>, <b>Previous Cue Key (Up)</b>, and <b>Next Cue Key (Down)</b> bindings for wireless clickers or foot pedals.</li>
 </ul>
 """,
     },

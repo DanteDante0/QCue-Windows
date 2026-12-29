@@ -763,6 +763,14 @@ class ShowSettingsDialog(QDialog):
         self.stop_hk_edit.setText(str(getattr(show.settings, "stop_hotkey", "") or ""))
         self.stop_hk_edit.setPlaceholderText("Optional (e.g. Left, PgUp)")
         self.stop_hk_edit.setToolTip("Additional key/combo that triggers STOP / Panic.")
+        self.prev_cue_hk_edit = HotkeyEdit()
+        self.prev_cue_hk_edit.setText(str(getattr(show.settings, "prev_cue_hotkey", "") or ""))
+        self.prev_cue_hk_edit.setPlaceholderText("Optional (e.g. Up, Left)")
+        self.prev_cue_hk_edit.setToolTip("Key/combo to move selection up to the previous cue.")
+        self.next_cue_hk_edit = HotkeyEdit()
+        self.next_cue_hk_edit.setText(str(getattr(show.settings, "next_cue_hotkey", "") or ""))
+        self.next_cue_hk_edit.setPlaceholderText("Optional (e.g. Down, Right)")
+        self.next_cue_hk_edit.setToolTip("Key/combo to move selection down to the next cue.")
         self.debounce_spin = QSpinBox()
         self.debounce_spin.setRange(0, 9999)
         self.debounce_spin.setSuffix(" ms")
@@ -779,6 +787,8 @@ class ShowSettingsDialog(QDialog):
         layout.addRow("Double-Esc Lights:", self.double_esc_lights_combo)
         layout.addRow("Extra GO Key (Clicker):", self.go_hk_edit)
         layout.addRow("Extra STOP Key (Clicker):", self.stop_hk_edit)
+        layout.addRow("Previous Cue Key (Up):", self.prev_cue_hk_edit)
+        layout.addRow("Next Cue Key (Down):", self.next_cue_hk_edit)
         layout.addRow("Trigger GO Safety (Debounce):", self.debounce_spin)
         layout.addRow("Cue Numbering:", self.auto_number_chk)
         tabs.addTab(gen_w, "General & Buses")
@@ -877,6 +887,8 @@ class ShowSettingsDialog(QDialog):
         self._show.settings.double_esc_blackout_lights = bool(self.double_esc_lights_combo.currentData())
         self._show.settings.go_hotkey = self.go_hk_edit.text().strip()
         self._show.settings.stop_hotkey = self.stop_hk_edit.text().strip()
+        self._show.settings.prev_cue_hotkey = self.prev_cue_hk_edit.text().strip()
+        self._show.settings.next_cue_hotkey = self.next_cue_hk_edit.text().strip()
         self._show.settings.go_debounce_ms = self.debounce_spin.value()
         self._show.settings.default_fade_ms = self.def_fade_ms.value()
         self._show.settings.default_fade_curve = self.def_fade_curve.currentText()
@@ -2989,11 +3001,19 @@ class ShowCueMainWindow(QMainWindow):
                         return "+".join(m + k)
                     go_hk = str(getattr(self.engine.show.settings, "go_hotkey", "") or "").strip()
                     stop_hk = str(getattr(self.engine.show.settings, "stop_hotkey", "") or "").strip()
+                    prev_hk = str(getattr(self.engine.show.settings, "prev_cue_hotkey", "") or "").strip()
+                    next_hk = str(getattr(self.engine.show.settings, "next_cue_hotkey", "") or "").strip()
                     if go_hk and _norm_hk(go_hk) == pressed_norm:
                         self._trigger_go()
                         return True
                     if stop_hk and _norm_hk(stop_hk) == pressed_norm:
-                        self._trigger_panic()
+                        self._on_escape_pressed()
+                        return True
+                    if prev_hk and _norm_hk(prev_hk) == pressed_norm:
+                        self._move_cue_selection(-1)
+                        return True
+                    if next_hk and _norm_hk(next_hk) == pressed_norm:
+                        self._move_cue_selection(1)
                         return True
                     matched = [
                         cue
@@ -3038,6 +3058,28 @@ class ShowCueMainWindow(QMainWindow):
             self.spacebar_led.setStyleSheet(
                 "background-color: #6B4C11; color: #E6ECE8; padding: 3px 8px; border-radius: 3px; font-weight: 700;"
             )
+
+    def _move_cue_selection(self, delta: int) -> None:
+        total = self.cue_model.rowCount()
+        if total <= 0:
+            return
+        cur_row = -1
+        sel_model = self.cue_table.selectionModel()
+        sel_rows = sel_model.selectedRows() if sel_model is not None else []
+        if sel_rows:
+            cur_row = sel_rows[0].row()
+        elif self.engine.standby_cue_id:
+            cur_row = self.cue_model.row_for_cue(self.engine.standby_cue_id)
+        if cur_row < 0:
+            target = 0 if delta >= 0 else total - 1
+        else:
+            target = max(0, min(total - 1, cur_row + delta))
+        self.cue_table.selectRow(target)
+        cue = self.cue_model.cue_at(target)
+        if cue is not None:
+            self.engine.set_standby(cue.id)
+            self._sync_inspector_to_cue(cue)
+        self.cue_table.scrollTo(self.cue_model.index(target, 0))
 
     def _trigger_go(self) -> None:
         if self._editor_active:
@@ -4090,7 +4132,7 @@ class ShowCueMainWindow(QMainWindow):
         QMessageBox.about(
             self,
             "About QCue for Windows",
-            "<b>QCue for Windows</b> (v0.1.11)<br><br>"
+            "<b>QCue for Windows</b> (v0.1.12)<br><br>"
             "Live show control with native WASAPI audio DSP, Qt Multimedia video &amp; projection mapping, "
             "40 Hz Art-Net DMX lighting, Followspot / Joystick control, OSC/MIDI, and LAN Web Remote.<br><br>"
             "License: GNU General Public License v3.0 (GPL-3.0-or-later)<br>"

@@ -710,6 +710,144 @@ _INDEX_HTML = r"""<!DOCTYPE html>
     height: 32px;
     accent-color: #50C878;
   }
+  .sel-cue-box {
+    background: #141921;
+    border: 2px solid #334155;
+    border-left: 8px solid #3b82f6;
+    border-radius: 12px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 112px;
+    justify-content: center;
+  }
+  .sel-cue-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .sel-cue-title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.32em;
+    flex-wrap: wrap;
+    font-size: clamp(32px, 9vw, 64px);
+    font-weight: 800;
+    line-height: 1.08;
+  }
+  .sel-cue-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 1em;
+    font-weight: 800;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(96, 165, 250, 0.45);
+    border-radius: 10px;
+    padding: 0 0.22em;
+    line-height: 1.05;
+  }
+  .sel-cue-type {
+    font-size: clamp(12px, 2.5vw, 15px);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #9ba5b4;
+    background: #1e2633;
+    border: 1px solid #364152;
+    border-radius: 6px;
+    padding: 3px 9px;
+  }
+  .sel-cue-title {
+    font-size: 1em;
+    font-weight: 800;
+    line-height: 1.08;
+    color: #f2f5f9;
+    word-break: break-word;
+  }
+  .sel-cue-notes {
+    font-size: clamp(14px, 3vw, 20px);
+    line-height: 1.3;
+    color: #a8b3c2;
+    word-break: break-word;
+  }
+  .sel-cue-wrap {
+    position: relative;
+  }
+  .sel-cue-fs-btn {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 2;
+    background: rgba(30, 38, 51, 0.9);
+    border: 1px solid #445166;
+    color: #dbe4f0;
+    border-radius: 7px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .sel-cue-fs-btn:hover {
+    background: #2b3545;
+    border-color: #60a5fa;
+  }
+  .sel-cue-wrap.is-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 9000;
+    background: #0d1117;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+  }
+  .sel-cue-wrap.is-fullscreen .sel-cue-fs-btn {
+    top: 18px;
+    right: 18px;
+    padding: 9px 14px;
+    font-size: 14px;
+  }
+  .sel-cue-wrap.is-fullscreen .sel-cue-box {
+    flex: 1;
+    border-radius: 16px;
+    padding: 36px clamp(20px, 5vw, 64px);
+    align-items: center;
+    text-align: center;
+    gap: 18px;
+  }
+  .sel-cue-wrap.is-fullscreen .sel-cue-meta {
+    justify-content: center;
+    gap: 14px;
+  }
+  .sel-cue-wrap.is-fullscreen .sel-cue-title-row {
+    justify-content: center;
+    font-size: clamp(44px, 12vw, 132px);
+    line-height: 1.05;
+  }
+  .sel-cue-wrap.is-fullscreen .sel-cue-num {
+    font-size: 1em;
+    padding: 0 0.22em;
+  }
+  .sel-cue-wrap.is-fullscreen .sel-cue-type {
+    font-size: clamp(16px, 3vw, 24px);
+    padding: 4px 14px;
+  }
+  .sel-cue-wrap.is-fullscreen .sel-cue-title {
+    font-size: 1em;
+    line-height: 1.05;
+  }
+  .sel-cue-wrap.is-fullscreen .sel-cue-notes {
+    font-size: clamp(18px, 3.8vw, 32px);
+    max-width: 92%;
+  }
+  .sel-cue-empty {
+    font-size: clamp(22px, 5vw, 32px);
+    font-weight: 700;
+    color: #6b7687;
+    text-align: center;
+  }
 </style>
 </head>
 <body>
@@ -752,6 +890,25 @@ _INDEX_HTML = r"""<!DOCTYPE html>
           <button class="btn btn-go" id="goBtn">GO [Space]</button>
           <button class="btn btn-pause" id="pauseBtn">Pause [P]</button>
           <button class="btn btn-stop" id="stopBtn">Stop [Esc]</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Selected Cue (large performer view of standby/selected cue) -->
+    <section class="section" data-panel="selected">
+      <div class="section-header collapsed" id="selectedToggle">
+        <span class="section-header-left">
+          <span class="panel-drag" data-drag-panel="selected" title="Drag to reorder panel" aria-label="Reorder Selected Cue panel">⋮⋮</span>
+          <span>Selected Cue</span>
+        </span>
+        <span class="section-arrow" id="selectedArrow">▸</span>
+      </div>
+      <div class="section-body hidden" id="selectedBody">
+        <div id="selectedCueWrap" class="sel-cue-wrap">
+          <button id="selectedCueFsBtn" class="sel-cue-fs-btn" type="button" title="Toggle Full Screen">⛶ Full Screen</button>
+          <div id="selectedCueBox" class="sel-cue-box">
+            <div class="sel-cue-empty">No cue selected</div>
+          </div>
         </div>
       </div>
     </section>
@@ -953,15 +1110,16 @@ function recordFailure(reason, forceImmediate = false) {
 
 const PANEL_META = {
   transport: { header: 'transportToggle', body: 'transportBody', arrow: 'transportArrow' },
+  selected: { header: 'selectedToggle', body: 'selectedBody', arrow: 'selectedArrow' },
   cues: { header: 'cueToggle', body: 'cueBody', arrow: 'cueArrow' },
   cards: { header: 'cardsToggle', body: 'cardsBody', arrow: 'cardsArrow' },
   mapping: { header: 'mappingToggle', body: 'mappingBody', arrow: 'mappingArrow' },
   joystick: { header: 'joyToggle', body: 'joyBody', arrow: 'joyArrow' },
 };
-const DEFAULT_PANEL_ORDER = ['transport', 'cues', 'cards', 'mapping', 'joystick'];
+const DEFAULT_PANEL_ORDER = ['transport', 'selected', 'cues', 'cards', 'mapping', 'joystick'];
 let currentLayout = {
   order: [...DEFAULT_PANEL_ORDER],
-  expanded: { transport: true, cues: true, cards: false, mapping: false, joystick: false },
+  expanded: { transport: true, selected: false, cues: true, cards: false, mapping: false, joystick: false },
 };
 let panelDrag = null; // { panelId, section, pointerId, startOrder }
 let layoutDirtyUntil = 0;
@@ -1052,6 +1210,9 @@ function toggleSection(panelId, headerId, bodyId, arrowId, onExpand) {
   });
 }
 toggleSection('transport', 'transportToggle', 'transportBody', 'transportArrow');
+toggleSection('selected', 'selectedToggle', 'selectedBody', 'selectedArrow', () => {
+  if (lastState) renderSelectedCue(lastState);
+});
 toggleSection('cues', 'cueToggle', 'cueBody', 'cueArrow');
 toggleSection('cards', 'cardsToggle', 'cardsBody', 'cardsArrow', () => {
   document.querySelectorAll('#cardsGrid .card-btn').forEach(btn => {
@@ -1216,6 +1377,98 @@ function fitCardText(btn, label) {
   }
 }
 
+function setSelectedCueFullscreen(on) {
+  const wrap = $('selectedCueWrap');
+  const btn = $('selectedCueFsBtn');
+  if (!wrap || !btn) return;
+  wrap.classList.toggle('is-fullscreen', !!on);
+  btn.textContent = on ? '× Exit Full Screen' : '⛶ Full Screen';
+  document.body.style.overflow = on ? 'hidden' : '';
+  if (on) {
+    try {
+      if (wrap.requestFullscreen && !document.fullscreenElement) {
+        const p = wrap.requestFullscreen();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch (_e) {}
+  } else {
+    try {
+      if (document.fullscreenElement === wrap && document.exitFullscreen) {
+        const p = document.exitFullscreen();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch (_e) {}
+  }
+}
+
+if ($('selectedCueFsBtn')) {
+  $('selectedCueFsBtn').addEventListener('click', () => {
+    const wrap = $('selectedCueWrap');
+    setSelectedCueFullscreen(!(wrap && wrap.classList.contains('is-fullscreen')));
+  });
+}
+document.addEventListener('fullscreenchange', () => {
+  const wrap = $('selectedCueWrap');
+  if (!wrap) return;
+  if (!document.fullscreenElement && wrap.classList.contains('is-fullscreen')) {
+    setSelectedCueFullscreen(false);
+  }
+});
+document.addEventListener('keydown', (e) => {
+  const wrap = $('selectedCueWrap');
+  if (e.key === 'Escape' && wrap && wrap.classList.contains('is-fullscreen')) {
+    e.stopPropagation();
+    setSelectedCueFullscreen(false);
+  }
+});
+
+function renderSelectedCue(state) {
+  const box = $('selectedCueBox');
+  if (!box) return;
+  const cues = state.cues || [];
+  const cue = cues.find(c => c.id === state.standby_cue_id) || null;
+  if (!cue) {
+    box.style.borderLeftColor = '#334155';
+    box.style.background = '#141921';
+    box.innerHTML = '<div class="sel-cue-empty">No cue selected</div>';
+    return;
+  }
+  const hasColor = !!(cue.row_color && /^#[0-9a-f]{6}$/i.test(cue.row_color));
+  box.style.borderLeftColor = hasColor ? cue.row_color : '#3b82f6';
+  box.style.background = hasColor
+    ? `color-mix(in srgb, ${cue.row_color} 22%, #141921)`
+    : '#141921';
+  box.innerHTML = '';
+  const meta = document.createElement('div');
+  meta.className = 'sel-cue-meta';
+  const typeEl = document.createElement('span');
+  typeEl.className = 'sel-cue-type';
+  typeEl.textContent = String(cue.type || 'cue').toUpperCase();
+  meta.appendChild(typeEl);
+  box.appendChild(meta);
+
+  const titleRow = document.createElement('div');
+  titleRow.className = 'sel-cue-title-row';
+  if (cue.number) {
+    const numEl = document.createElement('span');
+    numEl.className = 'sel-cue-num';
+    numEl.textContent = `Q${cue.number}`;
+    titleRow.appendChild(numEl);
+  }
+  const titleEl = document.createElement('span');
+  titleEl.className = 'sel-cue-title';
+  titleEl.textContent = cue.name || (cue.number ? `Cue ${cue.number}` : 'Untitled Cue');
+  titleRow.appendChild(titleEl);
+  box.appendChild(titleRow);
+
+  if (cue.notes && String(cue.notes).trim()) {
+    const notesEl = document.createElement('div');
+    notesEl.className = 'sel-cue-notes';
+    notesEl.textContent = String(cue.notes).trim();
+    box.appendChild(notesEl);
+  }
+}
+
 function render(state) {
   lastState = state;
   lastStateAt = performance.now();
@@ -1224,6 +1477,8 @@ function render(state) {
   if (state.panel_layout) applyPanelLayout(state.panel_layout);
   $('showName').textContent = state.show_name || 'QCue Web Remote';
   $('pauseBtn').textContent = state.paused ? 'Resume [P]' : 'Pause [P]';
+
+  renderSelectedCue(state);
 
   // Cue list
   const cueList = $('cueList');
@@ -2306,8 +2561,8 @@ setInterval(() => {
 """
 
 
-DEFAULT_PANEL_ORDER = ("transport", "cues", "cards", "mapping", "joystick")
-DEFAULT_PANEL_EXPANDED = {"transport": True, "cues": True, "cards": False, "mapping": False, "joystick": False}
+DEFAULT_PANEL_ORDER = ("transport", "selected", "cues", "cards", "mapping", "joystick")
+DEFAULT_PANEL_EXPANDED = {"transport": True, "selected": False, "cues": True, "cards": False, "mapping": False, "joystick": False}
 
 
 def normalize_panel_layout(raw: Any) -> dict[str, Any]:
@@ -2495,6 +2750,7 @@ class WebRemoteServer:
                     "state": state.value.lower(),
                     "is_standby": cue.id == standby_id,
                     "row_color": str(getattr(cue, "row_color", None) or ""),
+                    "notes": str(getattr(cue, "notes", "") or ""),
                     "elapsed_ms": int(rt.elapsed_ms(now)) if is_active else 0,
                     "duration_ms": int(effective_cue_duration_ms(cue)),
                     "is_group": isinstance(cue, GroupCue),
